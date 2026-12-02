@@ -53,11 +53,18 @@
 3. 상태·일정·확인 필요 사항은 **확인된 사실만** 적는다. 추측·미확인 수치는 넣지 않는다.
 4. 배포된 사이트라면 같은 파일을 저장소에 올리면 다음 접속부터 반영된다. (앱은 `data.json`을 네트워크에서 먼저 읽는다.)
 
-## 배포 (아직 안 함)
+## 배포 (라이브)
 
-- GitHub Pages: 저장소를 만든 뒤 이 폴더를 그대로 올리면 된다.
-  저장소 만들기 → `https://github.com/new?name=brand-dashboard`
-- 같은 저장소에 올린 뒤 Settings → Pages → Branch `main` / `(root)`.
-- 폰 크롬에서 주소를 연 뒤 메뉴 → **홈 화면에 추가**.
+- 주소: <https://kylee2329-cpu.github.io/brand-dashboard/>
+- 저장소: <https://github.com/kylee2329-cpu/brand-dashboard>
+- GitHub Pages 소스는 **`gh-pages` 브랜치 (root)** 입니다. 그래서 `data.json`을 고친 뒤에는
+  `main`과 `gh-pages` **두 브랜치에 모두** 올려야 사이트에 반영됩니다.
+
+```
+git push origin main && git push origin main:gh-pages
+```
+
+- 폰 브라우저에서 주소를 연 뒤 메뉴 → **홈 화면에 추가**. 앱은 `data.json`을 네트워크에서 먼저 읽으므로,
+  갱신 후에는 화면의 새로고침 버튼을 한 번 누르면 바로 최신 내용이 보입니다.
 
 > ⚠️ 웹에 올리면 주소를 아는 사람은 볼 수 있습니다. `robots.txt`와 `noindex`로 검색 노출은 막아 두었지만, 공개 저장소에 올릴 경우 금액·고객 정보·개인 이름은 `data.json`에 넣지 마세요. (현재 데이터에는 금액과 고객 식별 정보를 빼 두었습니다.)
