@@ -1,0 +1,21 @@
+{
+  "name": "포츄아 위키",
+  "short_name": "포츄아",
+  "description": "포츄아 런칭 핵심 현황 — 채널·전성분·일정을 1초 만에 찾아 복사하는 앱",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#faf7f8",
+  "theme_color": "#d94b7a",
+  "lang": "ko-KR",
+  "dir": "ltr",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
