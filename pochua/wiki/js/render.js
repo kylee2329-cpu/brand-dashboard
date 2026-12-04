@@ -81,13 +81,12 @@ function valNumber(item) {
   return el('div', { class: 'v-number' }, String(item.value == null ? '' : item.value));
 }
 
-function valLink(item, copy) {
+function valLink(item) {
+  // 복사는 카드 우상단 아이콘이 담당 — 여기엔 '열기'만
   const href = safeUrl(item.url);
   const wrap = el('div', { class: 'v-link' }, [
     el('div', { class: 'v-text' }, String(item.value == null ? '' : item.value)),
   ]);
-  const btns = el('div', { class: 'v-link-btns' });
-  btns.appendChild(copyBtn(item, copy));
   if (href) {
     const open = el('a', {
       class: 'btn btn-open',
@@ -95,9 +94,8 @@ function valLink(item, copy) {
       target: '_blank',
       rel: 'noopener noreferrer',
     }, '열기');
-    btns.appendChild(open);
+    wrap.appendChild(el('div', { class: 'v-link-btns' }, [open]));
   }
-  wrap.appendChild(btns);
   return wrap;
 }
 
@@ -182,7 +180,7 @@ function iconEl(name) {
 // 조용한 복사 버튼 — 아이콘 + 라벨, 복사하면 체크로 잠깐 바뀜(토스트와 별개)
 function copyBtn(item, copy) {
   const label = el('span', { class: 'cb-label' }, '복사');
-  const btn = el('button', { class: 'btn btn-copy', type: 'button', 'aria-label': '복사' }, [iconEl('copy'), label]);
+  const btn = el('button', { class: 'cbtn', type: 'button', 'aria-label': '복사' }, [iconEl('copy'), label]);
   let tmr;
   btn.addEventListener('click', async (e) => {
     e.stopPropagation();
@@ -202,7 +200,7 @@ function copyBtn(item, copy) {
 
 function valueBlock(item, copy) {
   switch (item.kind) {
-    case 'link': return valLink(item, copy);
+    case 'link': return valLink(item);
     case 'number': return valNumber(item);
     case 'long': return valLong(item);
     case 'table': return valTable(item);
@@ -218,29 +216,21 @@ export function itemCard(item, copy) {
   const isTable = item.kind === 'table';
   const card = el('div', { class: 'item-card' + (isTable ? ' item-card--table' : ''), dataset: { kind: item.kind || 'text' } });
 
-  const main = el('div', { class: 'item-main' });
-  const head = el('div', { class: 'item-head' }, [
+  // 머리: 왼쪽 라벨+배지, 우상단 조용한 복사 아이콘
+  const headLeft = el('div', { class: 'item-head-left' }, [
     el('span', { class: 'item-label' }, String(item.label || '')),
     tagBadge(item.tag),
   ]);
-  main.appendChild(head);
-  main.appendChild(el('div', { class: 'item-body' }, [valueBlock(item, copy)]));
+  card.appendChild(el('div', { class: 'item-head' }, [headLeft, copyBtn(item, copy)]));
+  card.appendChild(el('div', { class: 'item-body' }, [valueBlock(item, copy)]));
   if (item.note) {
-    main.appendChild(el('div', { class: 'item-note' }, String(item.note)));
-  }
-  card.appendChild(main);
-
-  // link 는 자체 버튼을 가지므로 공통 복사 버튼은 생략
-  const needsCopyBtn = item.kind !== 'link';
-  if (needsCopyBtn) {
-    const bar = el('div', { class: 'item-copybar' }, [copyBtn(item, copy)]);
-    card.appendChild(bar);
+    card.appendChild(el('div', { class: 'item-note' }, String(item.note)));
   }
 
-  // 카드 탭 → 복사(버튼/링크 제외)
+  // 카드 탭 → 복사 (버튼/링크/펼치기 제외) — 폰에서도 유지
   card.addEventListener('click', (e) => {
     const t = e.target;
-    if (t.closest('.btn') || t.closest('a') || t.closest('.v-long-toggle')) return;
+    if (t.closest('.cbtn') || t.closest('.btn') || t.closest('a') || t.closest('.v-long-toggle')) return;
     if (window.getSelection && String(window.getSelection())) return;
     copy(copyTextOf(item), item.label || '');
   });
@@ -261,14 +251,25 @@ export function kpiRow(hero) {
   return grid;
 }
 
-/** 확인 필요(asks) — due 기준 D-day */
+/** 확인 필요(asks) — due 오름차순, 지난 날짜(빨강) 위, 날짜 없음 맨 아래. 원본 보존 */
 export function asksBlock(asks, now) {
-  const list = Array.isArray(asks) ? asks : [];
+  const src = Array.isArray(asks) ? asks : [];
   const wrap = el('div', { class: 'asks' });
-  if (!list.length) {
+  if (!src.length) {
     wrap.appendChild(el('div', { class: 'empty' }, '확인이 필요한 항목이 없어요.'));
     return wrap;
   }
+  const list = src
+    .map((a, i) => ({ a, i, t: parseDueMs(a.due) }))
+    .sort((x, y) => {
+      const xn = x.t == null, yn = y.t == null;
+      if (xn && yn) return x.i - y.i;   // 날짜 없음끼리는 원래 순서
+      if (xn) return 1;                 // 날짜 없음 맨 뒤로
+      if (yn) return -1;
+      if (x.t !== y.t) return x.t - y.t; // due 오름차순 (지난 날짜가 위)
+      return x.i - y.i;
+    })
+    .map((o) => o.a);
   for (const a of list) {
     const row = el('div', { class: 'ask-row' });
     const left = el('div', { class: 'ask-left' }, [
@@ -281,6 +282,13 @@ export function asksBlock(asks, now) {
     wrap.appendChild(row);
   }
   return wrap;
+}
+
+function parseDueMs(due) {
+  if (!due) return null;
+  const d = new Date(String(due) + 'T00:00:00');
+  if (isNaN(d.getTime())) return null;
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 function ddayText(due, now) {

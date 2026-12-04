@@ -23,6 +23,7 @@ let searchQuery = '';
 let docTimer = null;
 let resultTimer = null;
 let submitting = false;
+let composerOpen = false;  // 컴포저 펼침 상태
 let lastSig = '';          // doc+meta 지문 — 변경 없으면 재그리기 생략
 
 const $ = (id) => document.getElementById(id);
@@ -248,7 +249,8 @@ function paintNav() {
   const build = (container, chip) => {
     container.textContent = '';
     for (const sec of sections) {
-      container.appendChild(navBtn(sec.id, (sec.icon ? sec.icon + ' ' : '') + (sec.title || sec.id), String(sectionCount(sec)) + '개', chip));
+      // 카테고리 이모지는 쓰지 않는다 — 제목만
+      container.appendChild(navBtn(sec.id, (sec.title || sec.id), String(sectionCount(sec)) + '개', chip));
     }
     container.appendChild(navBtn('__asks', '확인 필요', String((doc.asks || []).length), chip));
     container.appendChild(navBtn('__history', '히스토리', String((doc.history || []).length), chip));
@@ -300,7 +302,7 @@ function paintMain() {
   }
   const sec = (Array.isArray(doc.sections) ? doc.sections : []).find((s) => s.id === activeView);
   if (!sec) { main.appendChild(el('div', { class: 'empty' }, '섹션이 없어요.')); return; }
-  main.appendChild(sectionTitle((sec.icon ? sec.icon + ' ' : '') + (sec.title || sec.id)));
+  main.appendChild(sectionTitle(sec.title || sec.id));
   const grid = el('div', { class: 'item-grid' });
   const items = Array.isArray(sec.items) ? sec.items : [];
   if (!items.length) grid.appendChild(el('div', { class: 'empty' }, '항목이 없어요.'));
@@ -340,13 +342,40 @@ function bindSearch() {
   });
 }
 
-/* ---- AI 입력창 ------------------------------------------- */
-function bindInbox() {
-  const box = $('inbox-box');
+/* ---- AI 입력창(컴포저) ----------------------------------- */
+function openComposer() {
+  const c = $('composer');
+  if (!c) return;
+  c.classList.add('open');
+  const trig = $('composer-trigger');
+  if (trig) trig.setAttribute('aria-expanded', 'true');
+  composerOpen = true;
+  const ta = $('inbox-text');
+  if (ta) ta.focus();
+}
+function foldComposer() {
+  const c = $('composer');
+  if (!c || !composerOpen) return;
+  c.classList.remove('open');
+  const trig = $('composer-trigger');
+  if (trig) { trig.setAttribute('aria-expanded', 'false'); trig.focus(); }
+  composerOpen = false;
+  // 초안(textarea 값)은 지우지 않고 보존한다
+}
+
+function bindComposer() {
+  const box = $('composer');
   if (SHARE_MODE) { if (box) box.hidden = true; return; }
   const ta = $('inbox-text');
   const btn = $('inbox-send');
   const status = $('inbox-status');
+  const trigger = $('composer-trigger');
+  const cancel = $('composer-cancel');
+
+  if (trigger) trigger.addEventListener('click', openComposer);
+  if (cancel) cancel.addEventListener('click', foldComposer);
+  // Esc: 접고 초안 보존 (전역 핸들러와 중복 방지 위해 전파 중단)
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); foldComposer(); } });
 
   const setOnline = () => {
     const off = !navigator.onLine;
@@ -509,6 +538,7 @@ function bindGlobal() {
       $('search').focus();
     } else if (e.key === 'Escape') {
       if (!$('modal-root').hidden) { closeModal(); return; }
+      if (composerOpen) { foldComposer(); return; }
       const s = $('search');
       if (document.activeElement === s) { s.value = ''; searchQuery = ''; s.blur(); paintNav(); paintMain(); }
     }
@@ -524,10 +554,45 @@ function applyShareMode() {
 }
 
 /* ---- 부트 ------------------------------------------------ */
+function preloadFonts() {
+  // 핀 고정 Pretendard Variable 가중치를 명시적으로 로드 (폴백 방지)
+  try {
+    if (document.fonts && document.fonts.load) {
+      document.fonts.load('500 1em "Pretendard Variable"');
+      document.fonts.load('600 1em "Pretendard Variable"');
+      document.fonts.load('700 1em "Pretendard Variable"');
+    }
+  } catch (e) { /* 무시 */ }
+}
+
+/* 헤더 실제 높이에 사이드바 sticky top/height 를 맞춘다 (quick-link 줄바꿈 등으로 높이 변동 대응)
+   · CSS 의 --hh 기본값(65px)은 폴백 · 여기서 실제 높이로 덮어쓴다 */
+function syncHeaderHeight() {
+  const header = document.querySelector('header.top');
+  if (!header) return;
+  const apply = () => {
+    const h = Math.round(header.getBoundingClientRect().height);
+    if (h > 0) document.documentElement.style.setProperty('--hh', h + 'px');
+  };
+  apply();
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(apply);
+    ro.observe(header);
+  }
+  // 가드 폴백 + 레이아웃 폭 변화 대응
+  window.addEventListener('resize', apply);
+  window.addEventListener('orientationchange', apply);
+  if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+    document.fonts.ready.then(apply).catch(() => {});
+  }
+}
+
 function boot() {
+  preloadFonts();
+  syncHeaderHeight();
   bindGlobal();
   bindSearch();
-  bindInbox();
+  bindComposer();
   bindShare();
   applyShareMode();
 
