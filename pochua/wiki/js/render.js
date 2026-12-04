@@ -219,7 +219,7 @@ function valueBlock(item, copy) {
 /** 항목 카드 — 탭/길게 누르면 복사(copy 콜백) */
 export function itemCard(item, copy) {
   const isTable = item.kind === 'table';
-  const card = el('div', { class: 'item-card' + (isTable ? ' item-card--table' : ''), dataset: { kind: item.kind || 'text' } });
+  const card = el('div', { class: 'ios-row' + (isTable ? ' ios-row--table' : ''), dataset: { kind: item.kind || 'text' } });
 
   // 머리: 왼쪽 라벨+배지, 우상단 조용한 복사 아이콘
   const headLeft = el('div', { class: 'item-head-left' }, [

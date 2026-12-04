@@ -306,14 +306,14 @@ function fmtTime(s) {
 function paintQuickLinks() {
   const box = $('quick-links');
   box.textContent = '';
-  // 정적: 물량·단가 앱 (상대경로)
+  // 정적: 물량·단가 앱 (상대경로) — 툴바용 짧은 라벨 + 전체 설명은 title
   box.appendChild(el('a', {
-    class: 'ql', href: '../', rel: 'noopener noreferrer',
-  }, '물량·단가 앱'));
+    class: 'ql', href: '../', rel: 'noopener noreferrer', title: '물량·단가 앱',
+  }, '단가'));
   // 문서에서: 슬랙 / 노션 등 link 항목
   const want = [
-    { ids: ['slack'], match: /슬랙|slack/i, text: '슬랙 #포츄아' },
-    { ids: ['notion'], match: /노션|notion/i, text: '노션 S 보드' },
+    { ids: ['slack'], match: /슬랙|slack/i, text: '슬랙', title: '슬랙 #포츄아' },
+    { ids: ['notion'], match: /노션|notion/i, text: '노션', title: '노션 S 보드' },
   ];
   const allItems = [];
   for (const sec of (Array.isArray(doc.sections) ? doc.sections : [])) {
@@ -323,7 +323,7 @@ function paintQuickLinks() {
     const found = allItems.find((it) =>
       it.url && (w.ids.includes(it.id) || (it.label && w.match.test(it.label))));
     const href = found && safeUrl(found.url);
-    if (href) box.appendChild(el('a', { class: 'ql', href, target: '_blank', rel: 'noopener noreferrer' }, w.text));
+    if (href) box.appendChild(el('a', { class: 'ql', href, target: '_blank', rel: 'noopener noreferrer', title: w.title || w.text }, w.text));
   }
 }
 
@@ -393,7 +393,7 @@ function paintMain() {
   const sec = (Array.isArray(doc.sections) ? doc.sections : []).find((s) => s.id === activeView);
   if (!sec) { main.appendChild(el('div', { class: 'empty' }, '섹션이 없어요.')); return; }
   main.appendChild(sectionTitle(sec.title || sec.id));
-  const grid = el('div', { class: 'item-grid' });
+  const grid = el('div', { class: 'ios-group' });
   const items = Array.isArray(sec.items) ? sec.items : [];
   if (!items.length) grid.appendChild(el('div', { class: 'empty' }, '항목이 없어요.'));
   for (const it of items) grid.appendChild(itemCard(it, copy));
@@ -415,7 +415,7 @@ function searchResults(q) {
   }
   const wrap = el('div', {});
   wrap.appendChild(sectionTitle('검색 결과 ' + hits.length + '건'));
-  const grid = el('div', { class: 'item-grid' });
+  const grid = el('div', { class: 'ios-group' });
   if (!hits.length) grid.appendChild(el('div', { class: 'empty' }, '찾는 내용이 없어요.'));
   for (const it of hits) grid.appendChild(itemCard(it, copy));
   wrap.appendChild(grid);
