@@ -24,6 +24,8 @@ let docTimer = null;
 let resultTimer = null;
 let submitting = false;
 let composerOpen = false;  // 컴포저 펼침 상태
+let refreshing = false;    // 중복 리로드 방지
+let updateShown = false;   // 업데이트 버튼 표시 여부
 let lastSig = '';          // doc+meta 지문 — 변경 없으면 재그리기 생략
 
 const $ = (id) => document.getElementById(id);
@@ -161,7 +163,12 @@ async function loadData(initial) {
     if (initial) {
       hide($('skeleton'));
       show($('app'));
-      requestAnimationFrame(() => $('app').classList.add('ready'));
+      // 헤더가 보이고 레이아웃된 뒤 실측값으로 --hh 정렬 (RO 레이스 방지)
+      requestAnimationFrame(() => {
+        $('app').classList.add('ready');
+        applyHeaderHeight();
+      });
+      setTimeout(applyHeaderHeight, 300);
     }
   } catch (e) {
     if (e && e.code === 'key') {
@@ -567,23 +574,25 @@ function preloadFonts() {
 
 /* 헤더 실제 높이에 사이드바 sticky top/height 를 맞춘다 (quick-link 줄바꿈 등으로 높이 변동 대응)
    · CSS 의 --hh 기본값(65px)은 폴백 · 여기서 실제 높이로 덮어쓴다 */
+function applyHeaderHeight() {
+  const header = document.querySelector('header.top');
+  if (!header) return;
+  const h = Math.round(header.getBoundingClientRect().height);
+  if (h > 0) document.documentElement.style.setProperty('--hh', h + 'px');
+}
 function syncHeaderHeight() {
   const header = document.querySelector('header.top');
   if (!header) return;
-  const apply = () => {
-    const h = Math.round(header.getBoundingClientRect().height);
-    if (h > 0) document.documentElement.style.setProperty('--hh', h + 'px');
-  };
-  apply();
+  applyHeaderHeight();
   if (typeof ResizeObserver === 'function') {
-    const ro = new ResizeObserver(apply);
+    const ro = new ResizeObserver(applyHeaderHeight);
     ro.observe(header);
   }
-  // 가드 폴백 + 레이아웃 폭 변화 대응
-  window.addEventListener('resize', apply);
-  window.addEventListener('orientationchange', apply);
+  // 가드 폴백 + 레이아웃 폭/폰트 변화 대응
+  window.addEventListener('resize', applyHeaderHeight);
+  window.addEventListener('orientationchange', applyHeaderHeight);
   if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
-    document.fonts.ready.then(apply).catch(() => {});
+    document.fonts.ready.then(applyHeaderHeight).catch(() => {});
   }
 }
 
@@ -604,9 +613,38 @@ function boot() {
   loadData(true).then(startDocPolling);
 }
 
-/* 서비스워커 등록 — 이 폴더 범위(scope)로만 */
+/* 작업 중(더티 초안·전송 중)인가 — 새 버전 자동 리로드로 더티 초안을 날리지 않기 위해 */
+function isBusy() {
+  const ta = $('inbox-text');
+  const hasDraft = !!(ta && ta.value && ta.value.trim().length > 0);
+  return submitting || hasDraft;
+}
+
+/* 작업 중일 때만 띄우는 지속 업데이트 버튼 (초안 평문 저장 없이, 사용자가 누를 때만 리로드) */
+function showUpdate() {
+  if (updateShown) return;
+  updateShown = true;
+  const b = el('button', { class: 'btn btn-primary', type: 'button' }, '새 버전 적용');
+  b.addEventListener('click', () => { refreshing = true; location.reload(); });
+  const bar = el('div', { class: 'update-bar', role: 'status' }, [b]);
+  document.body.appendChild(bar);
+}
+
+/* 서비스워커 등록 — 이 폴더 범위(scope)로만.
+   이미 제어되던 페이지에서 새 SW 가 제어권을 가져오면:
+   · 평상시 자동 리로드(최신 자산 반영) · 더티 초안/전송 중이면 리로드 대신 버튼 */
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
+  // 제어되지 않던 페이지는 최초 claim 때 controllerchange 가 한 번 나온다 — 그 한 번만 소비하고
+  // 이후(실제 업데이트)부터 가드 리로드. 이미 제어되던 페이지는 처음부터 업데이트로 처리.
+  let settled = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    if (!settled) { settled = true; return; } // 최초 claim 소비
+    if (isBusy()) { showUpdate(); return; } // 더티 초안/전송 중 → 리로드 대신 버튼
+    refreshing = true;
+    location.reload();
+  });
   navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
 }
 

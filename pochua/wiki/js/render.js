@@ -128,7 +128,11 @@ function valTable(item) {
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);
-  return el('div', { class: 'v-table-wrap' }, table);
+  // 긴 표는 로컬 세로 스크롤 영역(스티키 헤딩) · 키보드 스크롤 가능하게 tabindex
+  return el('div', {
+    class: 'v-table-wrap', tabindex: '0', role: 'region',
+    'aria-label': (item.label ? item.label + ' ' : '') + '표',
+  }, table);
 }
 
 function valList(item) {
@@ -144,6 +148,7 @@ function valTimeline(item) {
   for (const r of (Array.isArray(item.rows) ? item.rows : [])) {
     const cells = Array.isArray(r) ? r : [r];
     const row = el('div', { class: 'v-tl-row' }, [
+      el('span', { class: 'v-tl-dot', 'aria-hidden': 'true' }),
       el('div', { class: 'v-tl-date' }, String(cells[0] == null ? '' : cells[0])),
       el('div', { class: 'v-tl-text' }, String(cells[1] == null ? '' : cells[1])),
     ]);
