@@ -1,5 +1,5 @@
 /* ===========================================================
-   sw.js — 포츄아 위키 (중첩 서비스워커 · v3)
+   sw.js — 포츄아 위키 (중첩 서비스워커 · v4)
    · 이 폴더(/pochua/wiki/) 범위에서만 동작 — 루트 SW 와 분리
    · 셸(HTML/JS/manifest/아이콘)만 다룬다 · 엄격한 정적 allowlist
    · 데이터(doc/inbox/share 등 교차 출처)는 가로채지 않는다 → network-only
@@ -10,7 +10,7 @@
    =========================================================== */
 
 const NS = 'pochua-wiki';
-const SHELL_CACHE = NS + '-shell-v3';
+const SHELL_CACHE = NS + '-shell-v4';
 const ROOT_CACHE = 'sg-dashboard-v1'; // 알려진 루트 캐시(참고 정리용)
 
 const SHELL = [

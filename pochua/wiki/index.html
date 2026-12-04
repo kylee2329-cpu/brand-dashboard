@@ -145,10 +145,10 @@
   /* 항목 카드 */
   /* align-items:start — 단순 카드가 옆의 큰 표/긴글 카드 높이에 따라 늘어나지 않게 */
   .item-grid { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; }
-  .item-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); cursor: pointer; transition: border-color var(--t) ease, box-shadow var(--t) ease; padding: 16px 18px; min-height: 96px; }
+  .item-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); cursor: pointer; transition: border-color var(--t) ease, box-shadow var(--t) ease; padding: 14px 16px; min-height: 96px; position: relative; }
   .item-card:hover { border-color: #d7d7dd; box-shadow: var(--shadow-lg); }
   @media (prefers-color-scheme: dark) { .item-card:hover { border-color: #3a3a40; } }
-  .item-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 13px; }
+  .item-head { display: flex; align-items: flex-start; gap: 8px; padding-right: 46px; margin-bottom: 11px; }
   .item-head-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; flex-wrap: wrap; }
   .item-label { font-size: 12.5px; color: var(--muted); font-weight: 500; letter-spacing: .2px; }
   .tag { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 980px; white-space: nowrap; flex-shrink: 0; }
@@ -157,12 +157,12 @@
   .tag.muted { background: var(--chip); color: var(--muted); }
 
   /* 조용한 복사 버튼 — 카드 우상단 아이콘, hover/focus 시 라벨, 복사 후 체크 */
-  .cbtn { margin-left: auto; flex-shrink: 0; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 12px; font-family: inherit; font-size: 12.5px; font-weight: 600; padding: 0 10px; transition: color var(--t) ease, background var(--t) ease; }
+  .cbtn { position: absolute; top: 3px; right: 6px; width: 44px; height: 44px; flex-shrink: 0; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 12px; font-family: inherit; font-size: 12.5px; font-weight: 600; padding: 0 10px; transition: color var(--t) ease, background var(--t) ease; }
   .cbtn:hover, .cbtn:focus-visible { color: var(--text); background: var(--chip); outline: none; }
   .cbtn.done { color: var(--accent); }
   .cb-icon { display: inline-flex; width: 18px; height: 18px; }
   .cb-icon svg { width: 18px; height: 18px; display: block; }
-  .cb-label { max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0; transition: max-width var(--t) ease, opacity var(--t) ease, margin var(--t) ease; }
+  .cb-label { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0; background: var(--card); border-radius: 5px; box-shadow: 0 0 0 3px var(--card); transition: max-width var(--t) ease, opacity var(--t) ease, margin var(--t) ease; }
   /* 라벨은 hover 가능한 포인터나 키보드 포커스에서만 노출 (터치는 아이콘 체크/토스트) */
   @media (hover: hover) and (pointer: fine) {
     .cbtn:hover .cb-label { max-width: 72px; opacity: 1; }
