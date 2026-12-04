@@ -1,19 +1,91 @@
 /* ===========================================================
    app.js — 포츄아 위키 (브랜드 위키 1호)
    · 읽기 중심 대시보드 + 즉시 검색/복사 + AI 입력창 + 읽기전용 공유
-   · 열쇠는 #k= 에만, 서버로 전송 안 함 · 평문 localStorage 저장 안 함
+   · 열쇠는 #k= 에만, 서버로 전송 안 함 · private 모드 복원용으로만 localStorage 에 {s,k} 보관(아래 참고)
    =========================================================== */
 
 import { getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId } from './store.js';
 import { newKey, looksLikeKey } from './crypto.js';
 import { el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock } from './render.js';
 
-/* ---- URL / 모드 ----------------------------------------- */
+/* ---- URL / 모드 / 자격 복원 --------------------------------
+   · private 모드: 명시 URL 자격으로 본문 복호·스키마 확인 성공 후에만
+     localStorage('pochua_wiki_auth') 에 {s,k} 저장 · 맨홈/PWA/프래그먼트 제거 시 복원
+   · 명시 URL 값이 우선(빈값/불량도 fail-closed, 절대 캐시로 대체 안 함)
+   · share=1 은 localStorage 읽기/쓰기 안 함 · 명시 s·k 모두 필요
+   · 저장된 열쇠를 URL 에 다시 넣지 않는다 */
+const AUTH_STORE = 'pochua_wiki_auth';
 const params = new URLSearchParams(location.search);
-const WIKI_ID = params.get('s') || '';
 const SHARE_MODE = params.get('share') === '1';
-const keyMatch = (location.hash || '').match(/k=([A-Za-z0-9_-]+)/);
-const KEY = keyMatch ? keyMatch[1] : '';
+
+// '명시' = 값 유효성과 무관하게 URL 에 해당 파라미터가 존재하는지
+const S_EXPLICIT = params.has('s');
+const S_VAL = params.get('s') || '';
+// 해시는 프래그먼트를 쿼리처럼 안전하게 파싱 (비경계 리터럴 k= 오인식·끊김 방지)
+const HASH_PARAMS = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+const K_EXPLICIT = HASH_PARAMS.has('k');   // '#k' (값 없어도) 존재 = 명시
+const K_VAL = HASH_PARAMS.get('k') || '';  // 값 없거나 불량이면 '' → 무효(fail-closed)
+
+// 열쇠 형식: 정확히 base64url 43자 + 32바이트 디코드
+function validKey(k) {
+  return typeof k === 'string' && /^[A-Za-z0-9_-]{43}$/.test(k) && looksLikeKey(k);
+}
+
+function readAuth() {
+  // private 모드 전용 · 예외/손상 시 null (크래시 안 됨)
+  if (SHARE_MODE) return null;
+  try {
+    const raw = localStorage.getItem(AUTH_STORE);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (!o || typeof o !== 'object') return null;
+    const s = typeof o.s === 'string' ? o.s : '';
+    const k = typeof o.k === 'string' ? o.k : '';
+    if (!safeWikiId(s) || !validKey(k)) return null; // 손상·무효 저장은 무시
+    return { s, k };
+  } catch (e) { return null; }
+}
+function writeAuth(s, k) {
+  if (SHARE_MODE) return;
+  try { localStorage.setItem(AUTH_STORE, JSON.stringify({ s, k })); } catch (e) { /* private/quota 무시 */ }
+}
+
+// 실제 스키마 확인 (명시 자격 복호 성공 후 저장 게이트)
+function isValidDoc(d) {
+  return !!(d && typeof d === 'object' && d.brand && typeof d.brand === 'object' && Array.isArray(d.sections));
+}
+
+// 사용할 자격 결정 (게이트면 null)
+function resolveCreds() {
+  if (SHARE_MODE) {
+    // localStorage 절대 사용 안 함 · 명시 s·k 모두 필요
+    if (S_EXPLICIT && K_EXPLICIT) return { s: S_VAL, k: K_VAL };
+    return null;
+  }
+  const cached = readAuth();
+  if (S_EXPLICIT && K_EXPLICIT) {
+    // 명시 둘 다 → 그대로 (틀리면 fail-closed, 캐시로 대체 안 함)
+    return { s: S_VAL, k: K_VAL };
+  }
+  if (S_EXPLICIT && !K_EXPLICIT) {
+    // 명시 s + 열쇠 없음 → '같은 s' 의 캐시 열쇠만 사용(다른 보관함 열쇠 페어링 금지)
+    if (cached && S_VAL && cached.s === S_VAL) return { s: S_VAL, k: cached.k };
+    return null;
+  }
+  if (!S_EXPLICIT && K_EXPLICIT) {
+    // 명시 열쇠 + s 없음 → 열쇠가 캐시 열쇠와 일치할 때만 캐시 s 사용(잘못된 보관함 선택 방지)
+    if (cached && K_VAL && cached.k === K_VAL) return { s: cached.s, k: K_VAL };
+    return null;
+  }
+  // 둘 다 없음(맨홈/PWA/프래그먼트 제거) → 전체 캐시 복원
+  if (cached) return { s: cached.s, k: cached.k };
+  return null;
+}
+
+const CREDS = resolveCreds();
+const WIKI_ID = CREDS ? CREDS.s : '';
+const KEY = CREDS ? CREDS.k : '';
+const FROM_EXPLICIT = S_EXPLICIT && K_EXPLICIT; // 명시 둘 다일 때만 저장 대상
 
 /* ---- 상태 ------------------------------------------------ */
 let doc = null;
@@ -27,6 +99,7 @@ let composerOpen = false;  // 컴포저 펼침 상태
 let refreshing = false;    // 중복 리로드 방지
 let updateShown = false;   // 업데이트 버튼 표시 여부
 let lastSig = '';          // doc+meta 지문 — 변경 없으면 재그리기 생략
+let authSaved = false;     // 명시 페이지 최초 성공 로드 때 딱 한 번만 저장(폴링 재저장 방지)
 
 const $ = (id) => document.getElementById(id);
 
@@ -95,14 +168,20 @@ function showGate(message) {
       const sp = new URLSearchParams(u.search);
       const s = sp.get('s');
       const share = sp.get('share') === '1';
-      const km = (u.hash || '').match(/k=([A-Za-z0-9_-]+)/);
-      const k = km ? km[1] : '';
-      if (s && k && safeWikiId(s) && looksLikeKey(k)) {
+      const hp = new URLSearchParams((u.hash || '').replace(/^#/, ''));
+      const k = hp.get('k') || '';
+      if (s && safeWikiId(s) && validKey(k)) {
         // 같은 출처 + 정규 위키 경로로 재구성 (붙여넣은 링크의 외부 출처/경로로 이동하지 않음)
         const dest = new URL(location.href);
         dest.search = '?s=' + encodeURIComponent(s) + (share ? '&share=1' : '');
         dest.hash = 'k=' + k;
-        location.href = dest.href;
+        // 같은 path+query 에 프래그먼트만 다르면 href 변경만으로는 재부팅이 안 되므로 강제 리로드
+        if (dest.pathname === location.pathname && dest.search === location.search) {
+          location.hash = dest.hash;
+          location.reload();
+        } else {
+          location.href = dest.href;
+        }
         return;
       }
     } catch (e) { /* ignore */ }
@@ -150,10 +229,14 @@ async function loadData(initial) {
       doc = stripSensitive(shared);
       meta = null;
     } else {
-      const [d, m] = await Promise.all([getDoc(WIKI_ID, KEY), getMeta(WIKI_ID)]);
+      const d = await getDoc(WIKI_ID, KEY);
       if (!d) { showGate('이 보관함에는 아직 문서가 없어요.'); return; }
       doc = d;
-      meta = m;
+      // 스키마 확인 후, '명시 자격'의 최초 성공 로드 때 딱 한 번만 저장 (meta 실패와 무관,
+      // 폴링 재저장 방지 → 오래된 탭이 새 탭의 선택을 덮어쓰지 않음)
+      if (initial && FROM_EXPLICIT && !authSaved && isValidDoc(d)) { writeAuth(WIKI_ID, KEY); authSaved = true; }
+      // meta 는 독립적으로 — 실패해도 저장/렌더에 영향 없음
+      try { meta = await getMeta(WIKI_ID); } catch (e) { meta = null; }
     }
     // 변경 없으면 재그리기 생략 — 선택된 카드/터치 끈김 방지
     const sig = JSON.stringify({ d: doc, m: meta });

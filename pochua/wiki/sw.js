@@ -10,7 +10,7 @@
    =========================================================== */
 
 const NS = 'pochua-wiki';
-const SHELL_CACHE = NS + '-shell-v4';
+const SHELL_CACHE = NS + '-shell-v5';
 const ROOT_CACHE = 'sg-dashboard-v1'; // 알려진 루트 캐시(참고 정리용)
 
 const SHELL = [
