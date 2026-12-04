@@ -1,5 +1,5 @@
 /* ===========================================================
-   sw.js — 포츄아 위키 (중첩 서비스워커 · v4)
+   sw.js — 포츄아 위키 (중첩 서비스워커 · v6)
    · 이 폴더(/pochua/wiki/) 범위에서만 동작 — 루트 SW 와 분리
    · 셸(HTML/JS/manifest/아이콘)만 다룬다 · 엄격한 정적 allowlist
    · 데이터(doc/inbox/share 등 교차 출처)는 가로채지 않는다 → network-only
@@ -10,7 +10,7 @@
    =========================================================== */
 
 const NS = 'pochua-wiki';
-const SHELL_CACHE = NS + '-shell-v5';
+const SHELL_CACHE = NS + '-shell-v6';
 const ROOT_CACHE = 'sg-dashboard-v1'; // 알려진 루트 캐시(참고 정리용)
 
 const SHELL = [
@@ -23,6 +23,8 @@ const SHELL = [
   './js/crypto.js',
   './icon-192.png',
   './icon-512.png',
+  './apple-touch-icon.png',
+  './favicon.png',
 ];
 
 const scopeURL = new URL('./', self.location);
@@ -36,7 +38,15 @@ self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     try {
       const cache = await caches.open(SHELL_CACHE);
-      await cache.addAll(SHELL); // 쿼리 없는 경로 → 쿼리 없는 키로 저장(오프라인 셸)
+      // cache:'reload' 로 각 셸을 네트워크에서 새로 받아 쿼리 없는 키로 저장 →
+      // 버전 없는 precache 가 오래된 HTTP 캐시를 재사용하지 못하게 한다(오프라인 셸).
+      await Promise.all(SHELL.map(async (p) => {
+        try {
+          const u = new URL(p, self.location);
+          const res = await fetch(new Request(u.href, { cache: 'reload', credentials: 'same-origin' }));
+          if (res && res.ok) await cache.put(keyOf(u), res.clone());
+        } catch (e) { /* 개별 실패 무시 */ }
+      }));
     } catch (e) { /* 설치 실패해도 런타임 network-first 로 동작 */ }
     await self.skipWaiting();
   })());
