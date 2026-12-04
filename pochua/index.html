@@ -1087,14 +1087,36 @@ document.getElementById('st-log-list').addEventListener('click', e => {
   renderStockSection();
 });
 
-async function bootApp() {
-  const hash = location.hash || '';
-  const m = hash.match(/k=([A-Za-z0-9_-]+)/);
-  const kStr = m ? m[1] : localStorage.getItem('pochua_web_key_v1');
-  if (!kStr) {
-    document.querySelector('.wrap').innerHTML = '<div class="card" style="margin-top:40px;text-align:center;"><h2>🔒 전용 링크로 열어 주세요</h2><p style="color:var(--muted)">대표님 전용 메일 또는 피클 채팅에 전달된 링크(#k= 포함)로 열면 바로 실행됩니다.</p></div>';
-    return;
-  }
+/* 열쇠 기억(단가·물량 앱): 기존 저장 이름(pochua_web_key_v1) 유지로 반복 사용자 지원.
+   · 유효한 #k 로 1회 인증 성공 후 저장 · 이후 해시 없이(위키 ../ 나 홈) 복원
+   · 명시 URL 열쇠 우선 · 명시 빈값/틀림은 fail-closed(저장 열쇠로 폴백 안 함)
+   · 열쇠는 서버 전송/URL 재삽입 안 함 · 저장소 예외는 삼켜 유효 명시 링크는 그대로 로드 */
+const KEY_STORE = 'pochua_web_key_v1';
+let appLoaded = false;
+
+// 레거시 형식: base64url 43자 + 32바이트(AES-256) 디코드
+function validAppKey(k) {
+  if (typeof k !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(k)) return false;
+  try {
+    const pad = k + '='.repeat((4 - k.length % 4) % 4);
+    return atob(pad.replace(/-/g, '+').replace(/_/g, '/')).length === 32;
+  } catch (e) { return false; }
+}
+function readStoredKey() { try { return localStorage.getItem(KEY_STORE); } catch (e) { return null; } }
+function storeKey(k) { try { localStorage.setItem(KEY_STORE, k); } catch (e) { /* private/quota 무시 */ } }
+
+// 프래그먼트에서 k 를 엄격 파싱 (#k 존재 여부 = 명시)
+function parseHashKey(hashStr) {
+  const h = (hashStr || '').replace(/^#/, '');
+  let params;
+  try { params = new URLSearchParams(h); } catch (e) { return { explicit: false, key: '' }; }
+  if (params.has('k')) return { explicit: true, key: params.get('k') || '' };
+  return { explicit: false, key: '' };
+}
+
+async function loadWithKey(kStr, fromExplicit) {
+  if (appLoaded) return true;
+  if (!validAppKey(kStr)) return false;
   try {
     const pad = kStr + '='.repeat((4 - kStr.length % 4) % 4);
     const rawKey = Uint8Array.from(atob(pad.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -1103,9 +1125,12 @@ async function bootApp() {
     const cryptoKey = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
     const dec = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ivBytes }, cryptoKey, ctBytes);
     const parsed = JSON.parse(new TextDecoder().decode(dec));
+    // 인증(AES-GCM) 통과 + 합리적 형태 검증
+    if (!parsed || typeof parsed !== 'object' || !parsed.cost || typeof parsed.cost !== 'object' || !Array.isArray(parsed.items)) return false;
     DEFAULT_COST = parsed.cost;
     DEFAULT_ITEMS = parsed.items;
-    localStorage.setItem('pochua_web_key_v1', kStr);
+    // 인증·형태 검증 통과 후에만 저장 · 명시 열쇠일 때만 기억 · URL 재삽입 없음
+    if (fromExplicit) storeKey(kStr);
     costCfg = Object.assign({}, DEFAULT_COST, loadJSON('pochua_cost_v1', {}));
     const savedItems = loadJSON('pochua_alloc_v1', null);
     items = (Array.isArray(savedItems) && savedItems.length) ? savedItems : JSON.parse(JSON.stringify(DEFAULT_ITEMS));
@@ -1113,9 +1138,92 @@ async function bootApp() {
     bindInputs();
     renderMargins();
     renderAllocAndKpi();
+    appLoaded = true;
+    return true;
   } catch (e) {
-    document.querySelector('.wrap').innerHTML = '<div class="card" style="margin-top:40px;text-align:center;"><h2>🔒 열쇠 확인 실패</h2><p style="color:var(--muted)">유효한 전용 링크로 다시 열어 주세요.</p></div>';
+    return false; // 오류에 열쇠 노출 안 함
   }
+}
+
+function showGate(message) {
+  if (appLoaded) return;
+  let ov = document.getElementById('gate-overlay');
+  if (ov) { if (message) { const e0 = ov.querySelector('.gate-err'); if (e0) e0.textContent = message; } return; }
+  ov = document.createElement('div');
+  ov.id = 'gate-overlay';
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-label', '전용 링크로 열기');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:var(--bg,#faf7f8);display:grid;place-items:center;padding:20px;';
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.style.cssText = 'max-width:420px;width:100%;text-align:center;';
+  const h2 = document.createElement('h2');
+  h2.textContent = '🔒 전용 링크로 열어 주세요';
+  h2.style.marginTop = '0';
+  const p = document.createElement('p');
+  p.style.color = 'var(--muted)';
+  p.textContent = '대표님 전용 메일 또는 피클 채팅에 전달된 링크(#k= 포함)로 열면 바로 실행됩니다. 링크가 안 열리면 아래에 전체 링크를 붙여넣어 주세요.';
+  const label = document.createElement('label');
+  label.setAttribute('for', 'gate-link');
+  label.textContent = '전용 링크 붙여넣기';
+  label.style.cssText = 'display:block;text-align:left;font-size:12.5px;font-weight:700;color:var(--muted);margin:6px 2px 4px;';
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:8px;';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.id = 'gate-link';
+  input.placeholder = '여기에 전용 링크를 붙여넣으세요';
+  input.autocomplete = 'off';
+  input.autocapitalize = 'off';
+  input.spellcheck = false;
+  input.style.cssText = 'flex:1;min-width:0;border:1px solid var(--line);background:var(--card-2,#f5eff2);color:var(--text);border-radius:10px;padding:11px 12px;font-size:15px;outline:none;';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = '열기';
+  btn.style.cssText = 'border:0;cursor:pointer;background:var(--accent);color:#fff;font-weight:700;border-radius:10px;padding:0 18px;font-size:14px;min-height:44px;min-width:56px;';
+  const err = document.createElement('div');
+  err.className = 'gate-err';
+  err.setAttribute('role', 'status');
+  err.setAttribute('aria-live', 'polite');
+  err.style.cssText = 'color:var(--bad,#be123c);font-size:13px;margin-top:10px;min-height:18px;text-align:left;';
+  if (message) err.textContent = message;
+  const go = async () => {
+    const v = input.value.trim();
+    err.textContent = '';
+    if (!v) return;
+    let key = '';
+    const hi = v.indexOf('#');
+    if (hi !== -1) key = parseHashKey(v.slice(hi)).key; // 붙여넣은 링크의 #k 만 로컬 추출
+    if (!validAppKey(key)) { err.textContent = '유효한 전용 링크가 아니에요. 전체 링크를 붙여넣어 주세요.'; return; }
+    btn.disabled = true;
+    const ok = await loadWithKey(key, true); // 열쇠는 로컬에서만 사용 · 주소 이동/재삽입 없음
+    btn.disabled = false;
+    if (ok) ov.remove();
+    else err.textContent = '이 링크로는 열 수 없어요.'; // 열쇠 미노출
+  };
+  btn.addEventListener('click', go);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  row.appendChild(input);
+  row.appendChild(btn);
+  card.appendChild(h2);
+  card.appendChild(p);
+  card.appendChild(label);
+  card.appendChild(row);
+  card.appendChild(err);
+  ov.appendChild(card);
+  document.body.appendChild(ov);
+  input.focus();
+}
+
+async function bootApp() {
+  const hk = parseHashKey(location.hash);
+  let kStr, fromExplicit;
+  if (hk.explicit) { kStr = hk.key; fromExplicit = true; }   // 명시 우선 · 빈값/틀림은 fail-closed(폴백 없음)
+  else { kStr = readStoredKey(); fromExplicit = false; }     // 해시 없을 때만 저장 열쇠로 복원
+  if (!kStr) { showGate(); return; }
+  const ok = await loadWithKey(kStr, fromExplicit);
+  if (!ok) showGate();
 }
 bootApp();
 </script>
