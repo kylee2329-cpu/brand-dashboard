@@ -178,6 +178,30 @@
   @media (hover: hover) and (pointer: fine) { .cbtn:hover .cb-label { max-width: 72px; opacity: 1; } }
   .cbtn:focus-visible .cb-label, .cbtn.done .cb-label { max-width: 72px; opacity: 1; }
 
+  /* 연필(수정) 버튼 — 44px, 조용한 */
+  .ebtn { position: relative; width: 44px; height: 44px; min-width: 44px; margin: -11px 2px -11px 0; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 12px; transition: color var(--t) ease, background var(--t) ease; }
+  .ebtn:hover, .ebtn:focus-visible { color: var(--accent); background: var(--chip); outline: none; }
+  .ebtn svg { width: 18px; height: 18px; display: block; }
+  .kpi { position: relative; }
+  .kpi .ebtn { position: absolute; top: 4px; right: 4px; margin: 0; }
+  .ask-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+  /* 수정 폼 */
+  .edit-form { display: flex; flex-direction: column; gap: 12px; }
+  .edit-field { display: flex; flex-direction: column; gap: 5px; }
+  .edit-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .edit-input, .edit-select, .edit-textarea { width: 100%; border: 0; background: var(--field); color: var(--text); border-radius: 10px; padding: 0 13px; min-height: 44px; font-size: 16px; font-family: inherit; outline: none; }
+  .edit-textarea { padding: 11px 13px; min-height: 108px; resize: vertical; line-height: 1.5; }
+  .edit-input:focus, .edit-select:focus, .edit-textarea:focus { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .edit-select { -webkit-appearance: none; appearance: none; }
+  .edit-actions { display: flex; gap: 10px; margin-top: 4px; }
+  .edit-actions .btn { flex: 1; }
+  .edit-err { color: var(--bad); font-size: 13px; min-height: 16px; }
+  /* 그 자리 인라인 폼 */
+  .edit-inline { background: var(--card); border-radius: 14px; padding: 14px 16px; box-shadow: 0 0 0 .5px var(--sep); margin: 2px 0 12px; animation: fade-slide var(--t) ease; }
+  .edit-inline-title { font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 10px; }
+  #kpi .edit-inline { margin: 2px 0 0; }
+
   .v-text { font-size: 17px; font-weight: 500; letter-spacing: -.2px; word-break: break-word; }
   .v-number { font-size: 34px; font-weight: 700; letter-spacing: -1.1px; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.05; }
   .v-link { display: flex; flex-direction: column; gap: 10px; }

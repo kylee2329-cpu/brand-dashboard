@@ -4,7 +4,7 @@
    · 열쇠는 #k= 에만, 서버로 전송 안 함 · private 모드 복원용으로만 localStorage 에 {s,k} 보관(아래 참고)
    =========================================================== */
 
-import { getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId } from './store.js';
+import { getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId, commitEdit } from './store.js';
 import { newKey, looksLikeKey } from './crypto.js';
 import { el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock } from './render.js';
 
@@ -86,6 +86,7 @@ const CREDS = resolveCreds();
 const WIKI_ID = CREDS ? CREDS.s : '';
 const KEY = CREDS ? CREDS.k : '';
 const FROM_EXPLICIT = S_EXPLICIT && K_EXPLICIT; // 명시 둘 다일 때만 저장 대상
+const CAN_EDIT = !SHARE_MODE;                    // 공유 모드엔 수정 UI/커밋 없음 (private 전용)
 
 /* ---- 상태 ------------------------------------------------ */
 let doc = null;
@@ -100,6 +101,11 @@ let refreshing = false;    // 중복 리로드 방지
 let updateShown = false;   // 업데이트 버튼 표시 여부
 let lastSig = '';          // doc+meta 지문 — 변경 없으면 재그리기 생략
 let authSaved = false;     // 명시 페이지 최초 성공 로드 때 딱 한 번만 저장(폴링 재저장 방지)
+let editing = null;        // 수정 창 열림 상태 — 폴링/새로고침이 더티 편집을 덮지 않게
+let editPending = false;   // 저장 요청 진행 중 (취소/내비 잠금)
+let editEl = null;         // 인라인 폼 DOM
+let editHidden = [];       // 폼 노출 위해 숨긴 노드(복원용)
+let editReturnFocus = null;// 닫을 때 포커스 되돌릴 연필
 
 const $ = (id) => document.getElementById(id);
 
@@ -221,6 +227,7 @@ function sensitiveItems(srcDoc) {
 
 /* ---- 데이터 로드 ----------------------------------------- */
 async function loadData(initial) {
+  if (!initial && editing) return; // 수정 중엔 폴링/새로고침이 더티 편집을 덮지 않는다
   try {
     if (SHARE_MODE) {
       const shared = await getShare(WIKI_ID, KEY);
@@ -287,7 +294,7 @@ function paint() {
   // KPI
   const kpi = $('kpi');
   kpi.textContent = '';
-  kpi.appendChild(kpiRow(brand.hero));
+  kpi.appendChild(kpiRow(brand.hero, CAN_EDIT ? ((i) => (btn) => openHeroEditor(i, btn)) : null));
 
   // 네비(사이드바 + 폰 칩)
   paintNav();
@@ -364,6 +371,7 @@ function navBtn(id, label, count, chip) {
     chip ? null : el('span', { class: 'nav-c' }, count),
   ]);
   btn.addEventListener('click', () => {
+    if (editing) { if (editPending) return; closeInlineEdit(false); } // 진행 중 잠금, 아니면 수정 취소 후 이동
     activeView = id;
     if (searchQuery) { searchQuery = ''; $('search').value = ''; }
     paintNav();
@@ -382,7 +390,7 @@ function paintMain() {
   }
   if (activeView === '__asks') {
     main.appendChild(sectionTitle('확인 필요'));
-    main.appendChild(asksBlock(doc.asks, Date.now()));
+    main.appendChild(asksBlock(doc.asks, Date.now(), CAN_EDIT ? ((id) => (btn) => openAskEditor(id, btn)) : null));
     return;
   }
   if (activeView === '__history') {
@@ -396,7 +404,7 @@ function paintMain() {
   const grid = el('div', { class: 'ios-group' });
   const items = Array.isArray(sec.items) ? sec.items : [];
   if (!items.length) grid.appendChild(el('div', { class: 'empty' }, '항목이 없어요.'));
-  for (const it of items) grid.appendChild(itemCard(it, copy));
+  for (const it of items) grid.appendChild(itemCard(it, copy, (CAN_EDIT && it.id) ? (btn) => openItemEditor(sec.id, it.id, btn) : null));
   main.appendChild(grid);
 }
 
@@ -410,14 +418,14 @@ function searchResults(q) {
   for (const sec of (Array.isArray(doc.sections) ? doc.sections : [])) {
     for (const it of (Array.isArray(sec.items) ? sec.items : [])) {
       const hay = [it.label, it.value, it.note].filter(Boolean).join(' ').toLowerCase();
-      if (hay.indexOf(needle) !== -1) hits.push(it);
+      if (hay.indexOf(needle) !== -1) hits.push({ it, secId: sec.id });
     }
   }
   const wrap = el('div', {});
   wrap.appendChild(sectionTitle('검색 결과 ' + hits.length + '건'));
   const grid = el('div', { class: 'ios-group' });
   if (!hits.length) grid.appendChild(el('div', { class: 'empty' }, '찾는 내용이 없어요.'));
-  for (const it of hits) grid.appendChild(itemCard(it, copy));
+  for (const h of hits) grid.appendChild(itemCard(h.it, copy, (CAN_EDIT && h.it.id) ? (btn) => openItemEditor(h.secId, h.it.id, btn) : null));
   wrap.appendChild(grid);
   return wrap;
 }
@@ -426,6 +434,7 @@ function searchResults(q) {
 function bindSearch() {
   const input = $('search');
   input.addEventListener('input', () => {
+    if (editing) { if (editPending) return; closeInlineEdit(false); }
     searchQuery = input.value.trim();
     paintNav();
     paintMain();
@@ -606,6 +615,275 @@ function closeModal() {
   const root = $('modal-root');
   root.textContent = '';
   root.hidden = true;
+  editing = null; // 수정 창 닫힘(취소/Esc/오버레이) → 폴링 재개 허용 (취소엔 쓰기 없음)
+}
+
+/* ===== 인라인 수정 (private 전용) ========================
+   · 연필 → 폼(모달) → 저장/취소 · 구조화 타입 보존 · 안전 링크
+   · 필드 단위 낙관적 동시성: 바꿈 필드만 검사·적용(다른 필드는 서버값 보존)
+   · 무변경/취소/오류엔 커밋 안 함 → history/inbox 없음
+   =================================================================== */
+function todayStr() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function sameVal(a, b) { return JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b); }
+function truncate(s, n) { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+const ARR_KEYS = new Set(['rows', 'columns']);
+const OPTIONAL_STR = new Set(['tag', 'note', 'url', 'who', 'sub', 'due']);
+function normField(k, v) {
+  if (ARR_KEYS.has(k)) return Array.isArray(v) ? v : [];
+  return v == null ? '' : String(v);
+}
+function setField(target, k, v) {
+  if (ARR_KEYS.has(k)) { target[k] = Array.isArray(v) ? v : []; return; }
+  if (OPTIONAL_STR.has(k)) { if (v) target[k] = String(v); else delete target[k]; return; }
+  target[k] = String(v == null ? '' : v);
+}
+
+let efSeq = 0;
+function efield(labelText, control) {
+  const id = 'ef' + (++efSeq);
+  control.id = id;
+  return el('div', { class: 'edit-field' }, [el('label', { class: 'edit-label', for: id }, labelText), control]);
+}
+function einput(value, opts) {
+  opts = opts || {};
+  return el('input', { class: 'edit-input', type: opts.type || 'text', value: value == null ? '' : String(value), inputmode: opts.inputmode || null, placeholder: opts.placeholder || null, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+}
+function etextarea(value, placeholder) {
+  const ta = el('textarea', { class: 'edit-textarea', placeholder: placeholder || '', autocapitalize: 'off', spellcheck: 'false' });
+  ta.value = value == null ? '' : String(value);
+  return ta;
+}
+function eselect(value, options) {
+  const sel = el('select', { class: 'edit-select' });
+  for (const o of options) { const op = el('option', { value: o.v }, o.t); if (o.v === value) op.selected = true; sel.appendChild(op); }
+  return sel;
+}
+const TAG_OPTS = [{ v: '', t: '(없음)' }, { v: '확정', t: '확정' }, { v: '확인필요', t: '확인필요' }, { v: '미정', t: '미정' }];
+
+function listFmt(rows) { return (Array.isArray(rows) ? rows : []).join('\n'); }
+function listParse(t) { return String(t || '').split(/\r?\n/).map((s) => s.trim()).filter((s) => s !== ''); }
+function tlFmt(rows) { return (Array.isArray(rows) ? rows : []).map((r) => Array.isArray(r) ? r.join(' | ') : String(r)).join('\n'); }
+function tlParse(t) {
+  return String(t || '').split(/\r?\n/).map((s) => s.trim()).filter((s) => s !== '').map((line) => {
+    const i = line.indexOf('|');
+    return i === -1 ? [line.trim(), ''] : [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+  });
+}
+function tableFmt(cols, rows) {
+  const lines = [(Array.isArray(cols) ? cols : []).join(' | ')];
+  for (const r of (Array.isArray(rows) ? rows : [])) lines.push((Array.isArray(r) ? r : [r]).join(' | '));
+  return lines.join('\n');
+}
+function tableParse(t) {
+  const lines = String(t || '').split(/\r?\n/).map((s) => s.trim());
+  while (lines.length && lines[lines.length - 1] === '') lines.pop();
+  const columns = lines.length ? lines[0].split('|').map((s) => s.trim()).filter((c) => c !== '') : [];
+  const rows = lines.slice(1).filter((l) => l !== '').map((l) => l.split('|').map((s) => s.trim()));
+  return { columns, rows };
+}
+
+function closeInlineEdit(restoreFocus) {
+  if (editPending) return; // 저장 진행 중엔 닫지 않음
+  if (editEl && editEl.parentNode) editEl.parentNode.removeChild(editEl);
+  editEl = null;
+  for (const n of editHidden) { if (n) n.hidden = false; }
+  editHidden = [];
+  editing = null;
+  const rf = editReturnFocus; editReturnFocus = null;
+  if (restoreFocus && rf && document.contains(rf)) { try { rf.focus(); } catch (e) { /* ignore */ } }
+}
+
+// 그 자리 인라인 폼 장착: item/ask 는 행을 숨기고 바로 뒤에, kpi 는 타일 그리드 아래 full-width
+function mountInlineForm(mode, anchorRow, pencilBtn, title, fields, onSave) {
+  const errBox = el('div', { class: 'edit-err', role: 'alert', 'aria-live': 'assertive' });
+  const save = el('button', { class: 'btn btn-primary', type: 'button' }, '저장');
+  const cancel = el('button', { class: 'btn btn-ghost', type: 'button' }, '취소');
+  cancel.addEventListener('click', () => closeInlineEdit(true));
+  save.addEventListener('click', () => onSave(save, cancel, errBox));
+  const form = el('div', { class: 'edit-inline', role: 'group', 'aria-label': title }, [
+    el('div', { class: 'edit-inline-title' }, title),
+    el('div', { class: 'edit-form' }, fields),
+    errBox,
+    el('div', { class: 'edit-actions' }, [cancel, save]),
+  ]);
+  form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeInlineEdit(true); } });
+  if (mode === 'kpi') {
+    $('kpi').appendChild(form);
+  } else if (anchorRow && anchorRow.parentNode) {
+    anchorRow.hidden = true; editHidden.push(anchorRow);
+    anchorRow.parentNode.insertBefore(form, anchorRow.nextSibling);
+  } else {
+    $('main').insertBefore(form, $('main').firstChild); // 폴백
+  }
+  editEl = form; editReturnFocus = pencilBtn || null;
+  const first = form.querySelector('.edit-input, .edit-select, .edit-textarea');
+  if (first) first.focus();
+}
+
+function runInlineCommit({ locate, oldParsed, nv, changed, sectionName, itemName, notifSummary, save, cancel, errBox }) {
+  const by = '직접 수정';
+  const notif = `[직접 수정] ${sectionName} · ${itemName}: ${notifSummary}`; // 봉투 안에 실제 값 전체
+  const histNote = `${sectionName} · ${itemName}`; // 값 없음 — 공유 스냅샷 누출 방지(history 는 stripSensitive 대상 아님)
+  const apply = (curDoc) => {
+    const d = JSON.parse(JSON.stringify(curDoc)); // unknown 필드·스키마 보존
+    const target = locate(d);
+    if (!target || typeof target !== 'object') { const e = new Error('대상이 바뀜어요.'); e.code = 'conflict'; throw e; }
+    for (const k of changed) {
+      if (!sameVal(normField(k, target[k]), oldParsed[k])) { const e = new Error('다른 곳에서 먼저 바뀐 필드'); e.code = 'conflict'; throw e; }
+      setField(target, k, nv[k]);
+    }
+    if (!Array.isArray(d.history)) d.history = [];
+    d.history.push({ d: todayStr(), t: '직접 수정', by, note: histNote });
+    return d;
+  };
+  editPending = true;
+  save.disabled = true; cancel.disabled = true; const prev = save.textContent; save.textContent = '저장 중…';
+  commitEdit(WIKI_ID, KEY, { apply, by, notif }).then((r) => {
+    editPending = false;
+    if (editEl && editEl.parentNode) editEl.parentNode.removeChild(editEl);
+    editEl = null; for (const n of editHidden) { if (n) n.hidden = false; } editHidden = []; editing = null; editReturnFocus = null;
+    toast(r && r.idempotent ? '이미 반영돼 있어요' : '저장했어요');
+    loadData(false);
+  }).catch((e) => {
+    editPending = false;
+    save.disabled = false; cancel.disabled = false; save.textContent = prev;
+    errBox.textContent = (e && e.code === 'conflict') ? '다른 곳에서 먼저 바뀐어요. 취소 후 새로고침해 주세요.'
+      : (e && e.code === 'no_etag') ? '안전하게 저장할 수 없어요(조건부 저장 미지원).'
+      : (e && e.message) || '저장하지 못했어요.';
+  });
+}
+
+function openItemEditor(secId, itemId, pencilBtn) {
+  if (!CAN_EDIT || !doc || editing) return;
+  const sec = (doc.sections || []).find((s) => s.id === secId);
+  const item = sec && (sec.items || []).find((it) => it.id === itemId);
+  if (!item) { toast('항목을 찾지 못했어요'); return; }
+  editing = { type: 'item', secId, itemId };
+  const kind = item.kind || 'text';
+  const fields = [];
+  const ctl = {};        // key -> control
+  const parseOf = {};    // key -> (rawStr) => value
+  const oldParsed = {};  // key -> 원본 구조값(충돌 기준)
+  function add(key, control, label, parse) { ctl[key] = control; parseOf[key] = parse; oldParsed[key] = normField(key, item[key]); fields.push(efield(label, control)); }
+  if (kind === 'link') {
+    add('value', einput(item.value, { placeholder: '표시 값' }), '값', (s) => s.trim());
+    add('url', einput(item.url, { type: 'url', placeholder: 'https://' }), '링크 주소 (https://)', (s) => s.trim());
+  } else if (kind === 'long') {
+    add('value', etextarea(item.value, '여러 줄 내용'), '내용', (s) => s);
+  } else if (kind === 'list') {
+    add('rows', etextarea(listFmt(item.rows), '한 줄에 하나씩'), '목록 (한 줄에 하나)', (s) => listParse(s));
+  } else if (kind === 'timeline') {
+    add('rows', etextarea(tlFmt(item.rows), '날짜 | 내용'), '일정 (날짜 | 내용, 한 줄에 하나)', (s) => tlParse(s));
+  } else if (kind === 'table') {
+    add('rows', etextarea(tableFmt(item.columns, item.rows), '열1 | 열2\n값 | 값'), '표 (첫 줄=머리글, 셀은 | 로 구분)', (s) => s);
+    oldParsed.columns = normField('columns', item.columns);
+  } else {
+    add('value', einput(item.value, { inputmode: kind === 'number' ? 'decimal' : null }), kind === 'number' ? '값(숫자)' : '값', (s) => s.trim());
+  }
+  const tagOpts = TAG_OPTS.slice();
+  if (item.tag && !tagOpts.some((o) => o.v === item.tag)) tagOpts.push({ v: item.tag, t: item.tag + ' (기존)' }); // 미지의 태그 보존
+  add('tag', eselect(item.tag || '', tagOpts), '배지', (s) => s);
+  add('note', einput(item.note, { placeholder: '메모(선택)' }), '메모', (s) => s.trim());
+
+  const rawInit = {}; for (const k of Object.keys(ctl)) rawInit[k] = ctl[k].value; // 파싱 전 원문 초기값
+  const sectionName = sec.title || secId;
+  const itemName = item.label || itemId;
+  const locate = (d) => { const s = (d.sections || []).find((x) => x.id === secId); return s && (s.items || []).find((x) => x.id === itemId); };
+
+  mountInlineForm('row', pencilBtn && pencilBtn.closest('.ios-row'), pencilBtn, '항목 수정', fields, (save, cancel, errBox) => {
+    errBox.textContent = '';
+    const touched = Object.keys(ctl).filter((k) => ctl[k].value !== rawInit[k]); // raw 비교 — 안 건드린 필드 정규화 방지
+    if (!touched.length) { toast('변경 내용이 없어요'); closeInlineEdit(true); return; }
+    const nv = {}; const changed = []; const parts = [];
+    for (const k of touched) {
+      if (k === 'rows' && kind === 'table') {
+        const p = tableParse(ctl.rows.value); nv.columns = p.columns; nv.rows = p.rows;
+        changed.push('columns', 'rows');
+        parts.push('표 ' + [p.columns.join('|')].concat(p.rows.map((r) => r.join('|'))).join(' / '));
+      } else if (k === 'url') {
+        const raw = ctl.url.value.trim(); let u = '';
+        if (raw) { const su = safeUrl(/^[a-z]+:\/\//i.test(raw) ? raw : ('https://' + raw)); if (!su) { errBox.textContent = '링크 주소가 올바르지 않아요 (http/https).'; return; } u = su; }
+        nv.url = u; changed.push('url'); parts.push('링크 ' + (u || '없음'));
+      } else {
+        const v = parseOf[k](ctl[k].value); nv[k] = v; changed.push(k);
+        if (k === 'rows' && kind === 'list') parts.push('목록 ' + v.join(' / '));
+        else if (k === 'rows' && kind === 'timeline') parts.push('일정 ' + v.map((r) => r.join(' ')).join(' / '));
+        else if (k === 'tag') parts.push('배지 ' + (v || '없음'));
+        else if (k === 'note') parts.push('메모 ' + (v || '없음'));
+        else parts.push('값 ' + v);
+      }
+    }
+    const realChanged = changed.filter((k) => !sameVal(oldParsed[k], nv[k])); // raw 는 바뀜도 파싱 결과 동일이면 제외
+    if (!realChanged.length) { toast('변경 내용이 없어요'); closeInlineEdit(true); return; }
+    runInlineCommit({ locate, oldParsed, nv, changed: realChanged, sectionName, itemName, notifSummary: parts.join('; '), save, cancel, errBox });
+  });
+}
+
+function openHeroEditor(index, pencilBtn) {
+  if (!CAN_EDIT || !doc || !doc.brand || editing) return;
+  const hero = Array.isArray(doc.brand.hero) ? doc.brand.hero[index] : null;
+  if (!hero) { toast('지표를 찾지 못했어요'); return; }
+  editing = { type: 'hero', index };
+  const ctl = {
+    label: einput(hero.label, { placeholder: '라벨' }),
+    value: einput(hero.value, { placeholder: '값' }),
+    sub: einput(hero.sub, { placeholder: '보조 설명(선택)' }),
+  };
+  const fields = [efield('라벨', ctl.label), efield('값', ctl.value), efield('보조', ctl.sub)];
+  const oldParsed = { label: normField('label', hero.label), value: normField('value', hero.value), sub: normField('sub', hero.sub) };
+  const rawInit = { label: ctl.label.value, value: ctl.value.value, sub: ctl.sub.value };
+  const origLabel = normField('label', hero.label);
+  const itemName = hero.label || ('지표 ' + (index + 1));
+  // 정체성: 라벨로 찾는다(재정렬 안전) · 모호하면 index 폴백, 그리도 안 맞으면 충돌
+  const locate = (d) => {
+    const arr = (d.brand && Array.isArray(d.brand.hero)) ? d.brand.hero : [];
+    const byLabel = arr.filter((h) => h && normField('label', h.label) === origLabel);
+    if (byLabel.length === 1) return byLabel[0];
+    if (arr[index] && normField('label', arr[index].label) === origLabel) return arr[index];
+    return null;
+  };
+  mountInlineForm('kpi', null, pencilBtn, 'KPI 수정', fields, (save, cancel, errBox) => {
+    errBox.textContent = '';
+    const touched = Object.keys(ctl).filter((k) => ctl[k].value !== rawInit[k]);
+    if (!touched.length) { toast('변경 내용이 없어요'); closeInlineEdit(true); return; }
+    const nv = {}; const parts = [];
+    for (const k of touched) { nv[k] = ctl[k].value.trim(); parts.push((k === 'label' ? '라벨 ' : k === 'value' ? '값 ' : '보조 ') + (nv[k] || '없음')); }
+    const changed = touched.filter((k) => !sameVal(oldParsed[k], nv[k]));
+    if (!changed.length) { toast('변경 내용이 없어요'); closeInlineEdit(true); return; }
+    runInlineCommit({ locate, oldParsed, nv, changed, sectionName: '핵심 지표', itemName, notifSummary: parts.join('; '), save, cancel, errBox });
+  });
+}
+
+function openAskEditor(askId, pencilBtn) {
+  if (!CAN_EDIT || !doc || editing) return;
+  const ask = (doc.asks || []).find((a) => a.id === askId);
+  if (!ask) { toast('항목을 찾지 못했어요'); return; }
+  editing = { type: 'ask', askId };
+  const isoDue = /^\d{4}-\d{2}-\d{2}$/.test(String(ask.due || '')) ? ask.due : ''; // date 입력은 ISO 만 표현 가능
+  const ctl = {
+    t: einput(ask.t, { placeholder: '할 일' }),
+    due: einput(isoDue, { type: 'date' }),
+    who: einput(ask.who, { placeholder: '담당(선택)' }),
+  };
+  const fields = [efield('내용', ctl.t), efield('기한' + (ask.due && !isoDue ? ' (현재: ' + ask.due + ')' : ''), ctl.due), efield('담당', ctl.who)];
+  const oldParsed = { t: normField('t', ask.t), due: normField('due', ask.due), who: normField('who', ask.who) };
+  const rawInit = { t: ctl.t.value, due: ctl.due.value, who: ctl.who.value }; // due rawInit 는 isoDue(비ISO 원본은 '' ) → 안 건드리면 원본 유지
+  const anchor = pencilBtn && pencilBtn.closest('.ask-row');
+  const locate = (d) => (Array.isArray(d.asks) ? d.asks : []).find((a) => a.id === askId);
+  mountInlineForm('row', anchor, pencilBtn, '확인 필요 수정', fields, (save, cancel, errBox) => {
+    errBox.textContent = '';
+    const touched = Object.keys(ctl).filter((k) => ctl[k].value !== rawInit[k]);
+    if (!touched.length) { toast('변경 내용이 없어요'); closeInlineEdit(true); return; }
+    const nv = {}; const parts = [];
+    for (const k of touched) { nv[k] = ctl[k].value.trim(); parts.push((k === 't' ? '내용 ' : k === 'due' ? '기한 ' : '담당 ') + (nv[k] || '없음')); }
+    const changed = touched.filter((k) => !sameVal(oldParsed[k], nv[k]));
+    if (!changed.length) { toast('변경 내용이 없어요'); closeInlineEdit(true); return; }
+    runInlineCommit({ locate, oldParsed, nv, changed, sectionName: '확인 필요', itemName: ask.t || askId, notifSummary: parts.join('; '), save, cancel, errBox });
+  });
 }
 
 /* ---- 폴링(문서 자동 반영) -------------------------------- */
@@ -627,6 +905,7 @@ function bindGlobal() {
       e.preventDefault();
       $('search').focus();
     } else if (e.key === 'Escape') {
+      if (editing) { if (!editPending) closeInlineEdit(true); return; } // 인라인 수정 취소 + 포커스 복원
       if (!$('modal-root').hidden) { closeModal(); return; }
       if (composerOpen) { foldComposer(); return; }
       const s = $('search');
@@ -700,7 +979,7 @@ function boot() {
 function isBusy() {
   const ta = $('inbox-text');
   const hasDraft = !!(ta && ta.value && ta.value.trim().length > 0);
-  return submitting || hasDraft;
+  return submitting || hasDraft || !!editing; // 수정 중엔 SW 자동 리로드 보류(버튼만)
 }
 
 /* 작업 중일 때만 띄우는 지속 업데이트 버튼 (초안 평문 저장 없이, 사용자가 누를 때만 리로드) */

@@ -117,3 +117,95 @@ export async function putShare(wikiId, shareKey, shareDoc) {
   await req(`${base(wikiId)}/share.json`, jsonBody('PUT', box));
   return true;
 }
+
+/* ===========================================================
+   직접 수정(inline edit) — 원자적 조건부 커밋
+   · /brandwiki/<id>.json 에 X-Firebase-ETag:true 로 GET → ETag 확보
+   · doc(암호문) + meta{updatedAt,updatedBy,rev} + inbox/<id>(봉인 1건) + pending/<id>=1 을
+     한 번의 If-Match PUT 으로 원자 커밋. 손대지 않은 자식은 그대로 보존.
+   · 412 충돌 시 안전한 경우에만 제한 재시도. ETag 없으면 비안전 폴백 없이 중단.
+   · pushId 를 한 번만 생성 → 응답 유실 시 멱등(중복 알림 없음)
+   =========================================================== */
+
+async function getNodeWithEtag(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT);
+  try {
+    const res = await fetch(url, {
+      method: 'GET', cache: 'no-store', referrerPolicy: 'no-referrer',
+      headers: { 'X-Firebase-ETag': 'true' }, signal: ctrl.signal,
+    });
+    if (!res.ok) { const e = new Error(`읽기 실패 (${res.status})`); e.status = res.status; throw e; }
+    const etag = res.headers.get('ETag');
+    const text = await res.text();
+    const node = text ? JSON.parse(text) : null;
+    return { node, etag };
+  } finally { clearTimeout(timer); }
+}
+
+async function putIfMatch(url, etag, body) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT);
+  try {
+    return await fetch(url, {
+      method: 'PUT', cache: 'no-store', referrerPolicy: 'no-referrer',
+      headers: { 'Content-Type': 'application/json', 'If-Match': etag },
+      body: JSON.stringify(body), signal: ctrl.signal,
+    });
+  } finally { clearTimeout(timer); }
+}
+
+function conflictError(msg) {
+  const e = new Error(msg || '다른 곳에서 먼저 저장돼 충돌했어요. 새로고침 후 다시 시도해 주세요.');
+  e.code = 'conflict';
+  return e;
+}
+
+/**
+ * 직접 수정 커밋.
+ * @param apply (curDoc) => newDoc  — 필드 충돌 시 throw {code:'conflict'}, 무변경이면 null
+ * @param by     meta.updatedBy / history.by 값
+ * @param notif  봉인 inbox 이벤트 텍스트 '[직접 수정] ...' (암호문에만)
+ */
+export async function commitEdit(wikiId, key, { apply, by, notif }) {
+  const url = `${base(wikiId)}.json`;
+  const pushId = 'p' + Date.now() + rand4(); // 기존 인박스와 동일한 p 접두사 · 한 번만 생성(멱등성)
+  const at = Date.now();
+  const MAX = 4;
+  let lastErr = null;
+  for (let attempt = 0; attempt < MAX; attempt++) {
+    const { node, etag } = await getNodeWithEtag(url);
+    if (!etag) { const e = new Error('조건부 저장(ETag)을 쓸 수 없어 안전하게 저장할 수 없어요.'); e.code = 'no_etag'; throw e; }
+    // 멱등: 이미 커밋됨(응답 유실 후 재시도) → 중복 쓰기/알림 없이 성공 처리
+    if (node && ((node.inbox && node.inbox[pushId]) || (node.pending && node.pending[pushId]) || (node.done && node.done[pushId]))) {
+      return { ok: true, idempotent: true, pushId };
+    }
+    const curBox = node && node.doc;
+    const curDoc = curBox ? await unseal(key, curBox) : null;
+    if (!curDoc) throw keyError();
+    const nextDoc = apply(curDoc); // throw conflict / null(no-op)
+    if (!nextDoc) { const e = new Error('변경할 내용이 없어요.'); e.code = 'noop'; throw e; }
+    const sealedDoc = await seal(key, nextDoc);
+    const prevMeta = (node && node.meta && typeof node.meta === 'object') ? node.meta : {};
+    const meta = { ...prevMeta, updatedAt: new Date(at).toISOString(), updatedBy: by, rev: (Number(prevMeta.rev) || 0) + 1 };
+    const eventBox = await seal(key, { text: notif, at }); // 기존 형식 그대로 {text,at} (암호문에만)
+    const newNode = {
+      ...(node || {}),
+      doc: sealedDoc,
+      meta,
+      inbox: { ...((node && node.inbox) || {}), [pushId]: { ...eventBox, at } },
+      pending: { ...((node && node.pending) || {}), [pushId]: 1 },
+    };
+    let res;
+    try {
+      res = await putIfMatch(url, etag, newNode);
+    } catch (e) {
+      // 네트워크 오류 — 썼는지 모름 → 다음 루프 GET 에서 idempotency 로 확인
+      lastErr = e; continue;
+    }
+    if (res.status === 412) { lastErr = conflictError(); continue; } // 충돌 → 재시도
+    if (!res.ok) { const e = new Error(`저장 실패 (${res.status})`); e.status = res.status; throw e; }
+    return { ok: true, rev: meta.rev, pushId };
+  }
+  throw lastErr || conflictError();
+}

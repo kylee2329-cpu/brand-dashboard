@@ -169,6 +169,9 @@ function iconEl(name) {
   svg.setAttribute('aria-hidden', 'true');
   const defs = name === 'check'
     ? [['polyline', { points: '20 6 9 17 4 12' }]]
+    : name === 'pencil'
+    ? [['path', { d: 'M12 20h9' }],
+       ['path', { d: 'M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z' }]]
     : [['rect', { x: '9', y: '9', width: '13', height: '13', rx: '2' }],
        ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }]];
   for (const [tag, attrs] of defs) {
@@ -203,6 +206,13 @@ function copyBtn(item, copy) {
   return btn;
 }
 
+// 연필(수정) 버튼 — onEdit 가 있을 때만(=private 모드). 클릭 전파 중단(카드 복사 방지)
+function editBtn(onEdit, aria) {
+  const b = el('button', { class: 'ebtn', type: 'button', 'aria-label': aria || '수정' }, [iconEl('pencil')]);
+  b.addEventListener('click', (e) => { e.stopPropagation(); onEdit(b); }); // 앵커·포커스 복원용 버튼 전달
+  return b;
+}
+
 function valueBlock(item, copy) {
   switch (item.kind) {
     case 'link': return valLink(item);
@@ -216,17 +226,20 @@ function valueBlock(item, copy) {
   }
 }
 
-/** 항목 카드 — 탭/길게 누르면 복사(copy 콜백) */
-export function itemCard(item, copy) {
+/** 항목 카드 — 탭/길게 누르면 복사(copy 콜백) · onEdit 있으면 연필 노출(private) */
+export function itemCard(item, copy, onEdit) {
   const isTable = item.kind === 'table';
   const card = el('div', { class: 'ios-row' + (isTable ? ' ios-row--table' : ''), dataset: { kind: item.kind || 'text' } });
 
-  // 머리: 왼쪽 라벨+배지, 우상단 조용한 복사 아이콘
+  // 머리: 왼쪽 라벨+배지, 우상단 연필(수정)+조용한 복사 아이콘
   const headLeft = el('div', { class: 'item-head-left' }, [
     el('span', { class: 'item-label' }, String(item.label || '')),
     tagBadge(item.tag),
   ]);
-  card.appendChild(el('div', { class: 'item-head' }, [headLeft, copyBtn(item, copy)]));
+  const headKids = [headLeft];
+  if (onEdit) headKids.push(editBtn(onEdit, '항목 수정'));
+  headKids.push(copyBtn(item, copy));
+  card.appendChild(el('div', { class: 'item-head' + (onEdit ? ' has-edit' : '') }, headKids));
   card.appendChild(el('div', { class: 'item-body' }, [valueBlock(item, copy)]));
   if (item.note) {
     card.appendChild(el('div', { class: 'item-note' }, String(item.note)));
@@ -243,21 +256,24 @@ export function itemCard(item, copy) {
   return card;
 }
 
-/** KPI 줄 (brand.hero) */
-export function kpiRow(hero) {
+/** KPI 줄 (brand.hero) · onEditFor(i) => handler|null */
+export function kpiRow(hero, onEditFor) {
   const grid = el('div', { class: 'kpi-grid' });
-  for (const h of (Array.isArray(hero) ? hero : [])) {
-    grid.appendChild(el('div', { class: 'kpi' }, [
+  (Array.isArray(hero) ? hero : []).forEach((h, i) => {
+    const tile = el('div', { class: 'kpi' }, [
       el('div', { class: 'kpi-lbl' }, String(h.label || '')),
       el('div', { class: 'kpi-val' }, String(h.value == null ? '' : h.value)),
       h.sub ? el('div', { class: 'kpi-sub' }, String(h.sub)) : null,
-    ]));
-  }
+    ]);
+    const handler = onEditFor && onEditFor(i);
+    if (handler) tile.appendChild(editBtn(handler, 'KPI 수정'));
+    grid.appendChild(tile);
+  });
   return grid;
 }
 
 /** 확인 필요(asks) — due 오름차순, 지난 날짜(빨강) 위, 날짜 없음 맨 아래. 원본 보존 */
-export function asksBlock(asks, now) {
+export function asksBlock(asks, now, onEditFor) {
   const src = Array.isArray(asks) ? asks : [];
   const wrap = el('div', { class: 'asks' });
   if (!src.length) {
@@ -282,8 +298,12 @@ export function asksBlock(asks, now) {
       a.who ? el('div', { class: 'ask-who' }, String(a.who)) : null,
     ]);
     row.appendChild(left);
+    const right = el('div', { class: 'ask-right' });
     const dd = ddayText(a.due, now);
-    if (dd) row.appendChild(el('span', { class: 'ask-dday ' + dd.cls }, dd.label));
+    if (dd) right.appendChild(el('span', { class: 'ask-dday ' + dd.cls }, dd.label));
+    const handler = onEditFor && a.id ? onEditFor(a.id) : null;
+    if (handler) right.appendChild(editBtn(handler, '확인 필요 수정'));
+    row.appendChild(right);
     wrap.appendChild(row);
   }
   return wrap;
