@@ -454,12 +454,72 @@ function cardFor(it0, secId, channels, secName) {
   const it = (it0 && it0.kind === 'stock') ? Object.assign({}, it0, { _alloc: findAllocRows() }) : it0; // 화면용 사본(저장 안 됨)
   const can = CAN_EDIT && it.id;
   return itemCard(it, copy,
-    (can && it.kind !== 'stock') ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
+    (can && it.kind !== 'stock' && it.kind !== 'calendar') ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
     can ? (btn) => deleteItem(secId, it.id, btn) : null,
     can ? (btn) => openTagPicker(secId, it.id, btn) : null,
     secName || null,
     (can && it.kind === 'alloc') ? allocQtyHandler(secId, it.id)
-      : (can && it.kind === 'stock') ? stockHandler(secId, it.id) : null);
+      : (can && it.kind === 'stock') ? stockHandler(secId, it.id)
+      : (can && it.kind === 'calendar') ? calHandler(secId, it.id) : null);
+}
+
+/* ---- 일정 달력: 목록 칸 수정·일정 추가·삭제 → 바로 저장 */
+const CAL_KEY_KO = { d: '시작', end: '끝', cat: '분류', t: '내용' };
+function calHandler(secId, itemId) {
+  const loc = (d) => stockLocate(d, secId, itemId);
+  const hist = (d, note) => { if (!Array.isArray(d.history)) d.history = []; d.history.push({ d: todayStr(), t: '직접 수정', by: '직접 수정', note }); };
+  return {
+    focus() { allocFocus = true; if (!editing) editing = { type: 'alloc' }; },
+    blur() { allocFocus = false; setTimeout(allocSettle, 0); },
+    saveRow(id, key, ov, nv) {
+      allocFocus = false;
+      const apply = (cur) => {
+        const d = JSON.parse(JSON.stringify(cur));
+        const row = loc(d).rows.find((r) => r && r.id === id);
+        if (!row || String(row[key] == null ? '' : row[key]).trim() !== ov) { const e = new Error('conflict'); e.code = 'conflict'; throw e; }
+        if (nv === '' && key !== 'd' && key !== 't') delete row[key]; else row[key] = nv;
+        hist(d, '일정 · ' + (row.t || '') + ' ' + (CAL_KEY_KO[key] || key));
+        return d;
+      };
+      stockQueue(apply, `[직접 수정] 일정 · ${CAL_KEY_KO[key] || key} ${ov} → ${nv}`, '저장했어요');
+    },
+    addRow(btn) {
+      if (btn) btn.disabled = true;
+      const nid = 'cal' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const apply = (cur) => {
+        const d = JSON.parse(JSON.stringify(cur));
+        loc(d).rows.push({ id: nid, d: todayStr(), t: '새 일정', cat: '기타' });
+        hist(d, '일정 · 추가');
+        return d;
+      };
+      calFocusId = nid;
+      stockQueue(apply, '[직접 수정] 일정 추가', '일정을 추가했어요 — 날짜와 내용을 고쳐 주세요');
+    },
+    delRow(id, row, btn) {
+      const label = [row.d, row.t].filter(Boolean).join(' ');
+      if (!confirm('이 일정을 삭제할까요?\n' + label)) return;
+      if (btn) btn.disabled = true;
+      const apply = (cur) => {
+        const d = JSON.parse(JSON.stringify(cur));
+        const it = loc(d);
+        const i = it.rows.findIndex((r) => r && r.id === id);
+        if (i === -1) { const e = new Error('conflict'); e.code = 'conflict'; throw e; }
+        const [rm] = it.rows.splice(i, 1);
+        pushTrash(d, { type: 'calRow', secId, itemId, index: i, item: rm });
+        hist(d, '일정 · 삭제 ' + label);
+        return d;
+      };
+      stockQueue(apply, `[직접 수정] 일정 삭제: ${label}`, '삭제했어요');
+    },
+  };
+}
+let calFocusId = null;
+function focusNewCalRow() {
+  if (!calFocusId) return;
+  calFocusId = null;
+  const ins = [...document.querySelectorAll('.cal .cal-t')].filter((x) => x.value === '새 일정');
+  const last = ins[ins.length - 1];
+  if (last) { last.focus(); last.select(); }
 }
 
 /* ---- 재고 관리: 칸 수정·줄 추가·줄 삭제 → 바로 저장 (배분표와 같은 큐 사용) */
@@ -627,7 +687,7 @@ let allocPendingN = 0;
 function allocSettle() {
   if (!allocFocus && allocPendingN === 0 && editing && editing.type === 'alloc') {
     editing = null;
-    loadData(false).then(() => focusNewStockRow());
+    loadData(false).then(() => { focusNewStockRow(); focusNewCalRow(); });
   }
 }
 function allocQtyHandler(secId, itemId) {
