@@ -298,6 +298,8 @@ export function copyTextOf(item) {
       return vendorsToText(item.rows);
     case 'alloc':
       return allocToText(item);
+    case 'stock':
+      return stockToText(item.rows);
     case 'list':
       return (Array.isArray(item.rows) ? item.rows : []).join('\n');
     case 'timeline':
@@ -473,6 +475,112 @@ function valAlloc(item, onQty) {
     paintSummary(c);
   }
   paintTable();
+  return wrap;
+}
+
+/* ---- 재고 관리 (kind: 'stock') ---------------------------------
+   rows: [{ id, d, type('입고'|'출고'|'조정'), name, qty, who, memo }]
+   현재고 = 입고 − 출고 + 조정(±) — 품목별·전체 자동 합산
+   편집 모드: 모든 칸 바로 수정(칸을 떠나면 저장) · 줄 추가 · 줄 삭제 */
+export const STOCK_TYPES = ['입고', '출고', '조정'];
+export function stockCompute(rows) {
+  const by = new Map();
+  let tin = 0, tout = 0, tadj = 0;
+  for (const r of (Array.isArray(rows) ? rows : [])) {
+    if (!r || typeof r !== 'object') continue;
+    const name = String(r.name || '').trim() || '(품목 없음)';
+    const q = toNum(r.qty);
+    if (!by.has(name)) by.set(name, { name, inQ: 0, outQ: 0, adj: 0 });
+    const g = by.get(name);
+    if (r.type === '출고') { g.outQ += q; tout += q; }
+    else if (r.type === '조정') { g.adj += q; tadj += q; }
+    else { g.inQ += q; tin += q; }
+  }
+  const items = [...by.values()].map((g) => Object.assign(g, { now: g.inQ - g.outQ + g.adj }));
+  return { items, tin, tout, tadj, now: tin - tout + tadj };
+}
+export function stockToText(rows) {
+  return (Array.isArray(rows) ? rows : []).map((r) => [r.d, r.type, r.name, r.qty, r.who, r.memo].map((c) => String(c == null ? '' : c)).join('\t')).join('\n');
+}
+function valStock(item, h) {
+  const rows = (Array.isArray(item.rows) ? item.rows : []).filter((r) => r && typeof r === 'object').map((r) => Object.assign({}, r));
+  const wrap = el('div', { class: 'stock' });
+  const sum = el('div', { class: 'al-sum' });
+  const byItem = el('div', { class: 'st-items' });
+  wrap.appendChild(sum); wrap.appendChild(byItem);
+  function paintSum() {
+    const c = stockCompute(rows);
+    sum.textContent = '';
+    const tile = (l, v, cls) => el('div', { class: 'al-tile' + (cls ? ' ' + cls : '') }, [el('div', { class: 'al-tile-l' }, l), el('div', { class: 'al-tile-v' }, v)]);
+    sum.appendChild(tile('현재고 합계', fmt(c.now) + '개', c.now < 0 ? 'bad' : 'ok'));
+    sum.appendChild(tile('입고 합계', fmt(c.tin) + '개'));
+    sum.appendChild(tile('출고 합계', fmt(c.tout) + '개'));
+    if (c.tadj) sum.appendChild(tile('조정', (c.tadj > 0 ? '+' : '') + fmt(c.tadj) + '개'));
+    byItem.textContent = '';
+    if (c.items.length) {
+      const t = el('table', { class: 'v-table al-table st-sum' });
+      t.appendChild(el('thead', {}, [el('tr', {}, ['품목', '입고', '출고', '조정', '현재고'].map((x) => el('th', {}, x)))]));
+      const tb = el('tbody');
+      for (const g of c.items) tb.appendChild(el('tr', {}, [el('td', {}, g.name), el('td', { class: 'num' }, fmt(g.inQ)), el('td', { class: 'num' }, fmt(g.outQ)), el('td', { class: 'num' }, g.adj ? (g.adj > 0 ? '+' : '') + fmt(g.adj) : '-'), el('td', { class: 'num st-now' + (g.now < 0 ? ' neg' : '') }, fmt(g.now))]));
+      tb.appendChild(el('tr', { class: 'al-total' }, [el('td', {}, '합계'), el('td', { class: 'num' }, fmt(c.tin)), el('td', { class: 'num' }, fmt(c.tout)), el('td', { class: 'num' }, c.tadj ? (c.tadj > 0 ? '+' : '') + fmt(c.tadj) : '-'), el('td', { class: 'num st-now' + (c.now < 0 ? ' neg' : '') }, fmt(c.now))]));
+      t.appendChild(tb);
+      byItem.appendChild(el('div', { class: 'v-table-wrap al-wrap' }, t));
+    }
+  }
+  // 입출고 내역
+  const ledger = el('div', { class: 'v-table-wrap al-wrap st-ledger' });
+  wrap.appendChild(el('div', { class: 'st-sub' }, '입·출고 내역'));
+  wrap.appendChild(ledger);
+  const t = el('table', { class: 'v-table al-table' });
+  t.appendChild(el('thead', {}, [el('tr', {}, ['날짜', '구분', '품목', '수량', '거래처·채널', '메모', h ? '' : null].filter((x) => x !== null).map((x) => el('th', {}, x)))]));
+  const tb = el('tbody');
+  t.appendChild(tb); ledger.appendChild(t);
+  if (!rows.length) tb.appendChild(el('tr', {}, [el('td', { colspan: h ? '7' : '6', class: 'st-empty' }, h ? '아직 내역이 없어요. 아래 “+ 줄 추가”로 입고부터 적어 주세요.' : '아직 내역이 없어요.')]));
+  for (const r of rows) {
+    if (!h) {
+      tb.appendChild(el('tr', {}, [el('td', {}, String(r.d || '')), el('td', {}, String(r.type || '')), el('td', {}, String(r.name || '')), el('td', { class: 'num' }, fmt(toNum(r.qty))), el('td', {}, String(r.who || '')), el('td', {}, String(r.memo || ''))]));
+      continue;
+    }
+    const cell = (key, ctl) => {
+      ctl.classList.add('st-in', 'st-' + key);
+      ctl.setAttribute('aria-label', key);
+      ctl.addEventListener('click', (e) => e.stopPropagation());
+      ctl.addEventListener('focus', () => h.focus());
+      const orig = { v: ctl.value };
+      const read = () => key === 'qty' ? String(toNum(ctl.value)) : ctl.value.trim();
+      ctl.addEventListener('input', () => { r[key] = read(); paintSum(); });
+      const done = () => {
+        const nv = read();
+        if (key === 'qty') ctl.value = fmt(toNum(nv));
+        if (nv !== (key === 'qty' ? String(toNum(orig.v)) : String(orig.v).trim())) { const ov = orig.v; orig.v = nv; h.saveRow(r.id, key, key === 'qty' ? String(toNum(ov)) : String(ov).trim(), nv); }
+        else h.blur();
+      };
+      if (ctl.tagName === 'SELECT') ctl.addEventListener('change', () => { r[key] = read(); paintSum(); h.focus(); done(); });
+      ctl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ctl.tagName !== 'SELECT') { e.preventDefault(); ctl.blur(); } });
+      ctl.addEventListener('blur', done);
+      return el('td', { class: key === 'qty' ? 'num' : null }, ctl);
+    };
+    const sel = el('select', {});
+    for (const ty of STOCK_TYPES) { const o = el('option', { value: ty }, ty); if ((r.type || '입고') === ty) o.selected = true; sel.appendChild(o); }
+    const inp = (v, attrs) => { const i = el('input', Object.assign({ type: 'text', autocomplete: 'off' }, attrs || {})); i.value = v == null ? '' : String(v); return i; };
+    const del = el('button', { class: 'ebtn dbtn st-del', type: 'button', 'aria-label': '이 줄 삭제' }, [iconEl('trash')]);
+    del.addEventListener('click', (e) => { e.stopPropagation(); h.delRow(r.id, r, del); });
+    tb.appendChild(el('tr', {}, [
+      cell('d', inp(r.d, { type: 'date' })),
+      cell('type', sel),
+      cell('name', inp(r.name, { placeholder: '품목' })),
+      cell('qty', inp(fmt(toNum(r.qty)), { inputmode: 'numeric' })),
+      cell('who', inp(r.who, { placeholder: '거래처·채널' })),
+      cell('memo', inp(r.memo, { placeholder: '메모' })),
+      el('td', {}, del),
+    ]));
+  }
+  if (h) {
+    const add = el('button', { class: 'btn btn-ghost st-add', type: 'button' }, '+ 줄 추가');
+    add.addEventListener('click', (e) => { e.stopPropagation(); h.addRow(add); });
+    wrap.appendChild(add);
+  }
+  paintSum();
   return wrap;
 }
 
@@ -658,6 +766,7 @@ function valueBlock(item, copy, onQty) {
     case 'table': return valTable(item);
     case 'vendors': return valVendors(item);
     case 'alloc': return valAlloc(item, onQty);
+    case 'stock': return valStock(item, onQty);
     case 'list': return valList(item);
     case 'timeline': return valTimeline(item);
     case 'text':
