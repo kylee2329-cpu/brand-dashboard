@@ -532,7 +532,7 @@ function valStock(item, h) {
   wrap.appendChild(el('div', { class: 'st-sub' }, '입·출고 내역'));
   wrap.appendChild(ledger);
   const t = el('table', { class: 'v-table al-table' });
-  t.appendChild(el('thead', {}, [el('tr', {}, ['날짜', '구분', '품목', '수량', '거래처·채널', '메모', h ? '' : null].filter((x) => x !== null).map((x) => el('th', {}, x)))]));
+  t.appendChild(el('thead', {}, [el('tr', {}, [h ? '' : null, '날짜', '구분', '품목', '수량', '거래처·채널', '메모'].filter((x) => x !== null).map((x) => el('th', {}, x)))]));
   const tb = el('tbody');
   t.appendChild(tb); ledger.appendChild(t);
   if (!rows.length) tb.appendChild(el('tr', {}, [el('td', { colspan: h ? '7' : '6', class: 'st-empty' }, h ? '아직 내역이 없어요. 아래 “+ 줄 추가”로 입고부터 적어 주세요.' : '아직 내역이 없어요.')]));
@@ -566,13 +566,13 @@ function valStock(item, h) {
     const del = el('button', { class: 'ebtn dbtn st-del', type: 'button', 'aria-label': '이 줄 삭제' }, [iconEl('trash')]);
     del.addEventListener('click', (e) => { e.stopPropagation(); h.delRow(r.id, r, del); });
     tb.appendChild(el('tr', {}, [
+      el('td', { class: 'st-del-td' }, del),
       cell('d', inp(r.d, { type: 'date' })),
       cell('type', sel),
       cell('name', inp(r.name, { placeholder: '품목' })),
       cell('qty', inp(fmt(toNum(r.qty)), { inputmode: 'numeric' })),
       cell('who', inp(r.who, { placeholder: '거래처·채널' })),
       cell('memo', inp(r.memo, { placeholder: '메모' })),
-      el('td', {}, del),
     ]));
   }
   if (h) {
