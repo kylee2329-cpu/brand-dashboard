@@ -270,7 +270,16 @@ export function channelIconOf(href, label) {
 
 const TAG_CLASS = { '확정': 'good', '확인필요': 'warn', '미정': 'muted' };
 
-function tagBadge(tag) {
+function tagBadge(tag, onTag) {
+  if (onTag) {
+    // 편집 모드: 배지를 누르면 확정/확인필요/미정 중 고를 수 있다
+    const b = el('button', {
+      class: 'tag tag-pick ' + (tag ? (TAG_CLASS[tag] || 'muted') : 'empty-tag'), type: 'button',
+      'aria-label': '상태 배지 선택 (현재: ' + (tag || '없음') + ')',
+    }, (tag || '상태 선택') + ' ▾');
+    b.addEventListener('click', (e) => { e.stopPropagation(); onTag(b); });
+    return b;
+  }
   if (!tag) return null;
   return el('span', { class: 'tag ' + (TAG_CLASS[tag] || 'muted') }, tag);
 }
@@ -396,6 +405,11 @@ function iconEl(name) {
     : name === 'pencil'
     ? [['path', { d: 'M12 20h9' }],
        ['path', { d: 'M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z' }]]
+    : name === 'trash'
+    ? [['polyline', { points: '3 6 5 6 21 6' }],
+       ['path', { d: 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' }],
+       ['path', { d: 'M10 11v6' }], ['path', { d: 'M14 11v6' }],
+       ['path', { d: 'M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2' }]]
     : [['rect', { x: '9', y: '9', width: '13', height: '13', rx: '2' }],
        ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }]];
   const wrap = document.createElement('span');
@@ -429,6 +443,13 @@ function copyBtn(item, copy) {
 function editBtn(onEdit, aria) {
   const b = el('button', { class: 'ebtn', type: 'button', 'aria-label': aria || '수정' }, [iconEl('pencil')]);
   b.addEventListener('click', (e) => { e.stopPropagation(); onEdit(b); }); // 앵커·포커스 복원용 버튼 전달
+  return b;
+}
+
+// 휴지통(삭제) 버튼 — onDelete 가 있을 때만(=private 모드). 클릭 전파 중단(카드 복사 방지)
+function delBtn(onDelete, aria) {
+  const b = el('button', { class: 'ebtn dbtn', type: 'button', 'aria-label': aria || '삭제' }, [iconEl('trash')]);
+  b.addEventListener('click', (e) => { e.stopPropagation(); onDelete(b); });
   return b;
 }
 
@@ -497,17 +518,19 @@ function channelChips(item, channels, onMissing) {
 
 /** 항목 카드 — 탭/길게 누르면 복사(copy 콜백) · onEdit 있으면 연필 노출(private)
     channels: collectChannels(doc) 결과 · onMissing: 주소 미등록 안내(toast) */
-export function itemCard(item, copy, onEdit, channels, onMissing) {
+export function itemCard(item, copy, onEdit, channels, onMissing, onDelete, onTag, secName) {
   const isTable = item.kind === 'table';
   const card = el('div', { class: 'ios-row' + (isTable ? ' ios-row--table' : ''), dataset: { kind: item.kind || 'text' } });
 
   // 머리: 왼쪽 라벨+배지, 우상단 연필(수정)+조용한 복사 아이콘
   const headLeft = el('div', { class: 'item-head-left' }, [
+    secName ? el('span', { class: 'item-sec' }, String(secName)) : null,
     el('span', { class: 'item-label' }, String(item.label || '')),
-    tagBadge(item.tag),
+    tagBadge(item.tag, onTag),
   ]);
   const headKids = [headLeft];
   if (onEdit) headKids.push(editBtn(onEdit, '항목 수정'));
+  if (onDelete) headKids.push(delBtn(onDelete, '항목 삭제'));
   headKids.push(copyBtn(item, copy));
   card.appendChild(el('div', { class: 'item-head' + (onEdit ? ' has-edit' : '') }, headKids));
   card.appendChild(el('div', { class: 'item-body' }, [valueBlock(item, copy)]));
@@ -548,9 +571,9 @@ export function kpiRow(hero, onEditFor) {
 }
 
 /** 확인 필요(asks) — due 오름차순, 지난 날짜(빨강) 위, 날짜 없음 맨 아래. 원본 보존 */
-export function asksBlock(asks, now, onEditFor, asksDone, onReopenFor) {
+export function asksBlock(asks, now, onEditFor, asksDone, onReopenFor, onDeleteFor) {
   const outer = el('div', {});
-  outer.appendChild(openAsksBlock(asks, now, onEditFor));
+  outer.appendChild(openAsksBlock(asks, now, onEditFor, onDeleteFor));
   const done = Array.isArray(asksDone) ? asksDone : [];
   if (done.length) {
     // 확인 완료 묶음 — 기본 접힘, 최근 완료가 위
@@ -580,7 +603,7 @@ export function asksBlock(asks, now, onEditFor, asksDone, onReopenFor) {
   return outer;
 }
 
-function openAsksBlock(asks, now, onEditFor) {
+function openAsksBlock(asks, now, onEditFor, onDeleteFor) {
   const src = Array.isArray(asks) ? asks : [];
   const wrap = el('div', { class: 'asks' });
   if (!src.length) {
@@ -610,6 +633,8 @@ function openAsksBlock(asks, now, onEditFor) {
     if (dd) right.appendChild(el('span', { class: 'ask-dday ' + dd.cls }, dd.label));
     const handler = onEditFor && a.id ? onEditFor(a.id) : null;
     if (handler) right.appendChild(editBtn(handler, '확인 필요 수정'));
+    const dh = onDeleteFor && a.id ? onDeleteFor(a.id) : null;
+    if (dh) right.appendChild(delBtn(dh, '확인 필요 삭제'));
     row.appendChild(right);
     wrap.appendChild(row);
   }

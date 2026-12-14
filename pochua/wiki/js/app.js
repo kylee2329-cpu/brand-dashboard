@@ -209,6 +209,7 @@ function show(n) { if (n) n.hidden = false; }
 /* ---- 민감정보 제외 사본 (공유용) ------------------------- */
 function stripSensitive(srcDoc) {
   const out = JSON.parse(JSON.stringify(srcDoc || {}));
+  delete out.trash; // 삭제 보관함은 공유 사본에 넣지 않는다(민감 항목 포함 가능)
   if (Array.isArray(out.sections)) {
     out.sections = out.sections.map((sec) => {
       const s = Object.assign({}, sec);
@@ -372,7 +373,7 @@ function paintNav() {
       // 카테고리 이모지는 쓰지 않는다 — 제목만
       container.appendChild(navBtn(sec.id, (sec.title || sec.id), String(sectionCount(sec)) + '개', chip));
     }
-    container.appendChild(navBtn('__asks', '확인 필요', String((doc.asks || []).length), chip));
+    container.appendChild(navBtn('__asks', '확인 필요', String((doc.asks || []).length + flaggedItems().length), chip));
     container.appendChild(navBtn('__history', '히스토리', String((doc.history || []).length), chip));
   };
   build($('sidebar-nav'), false);
@@ -414,7 +415,17 @@ function paintMain() {
   if (activeView === '__asks') {
     main.appendChild(sectionTitle('확인 필요'));
     main.appendChild(asksBlock(doc.asks, Date.now(), CAN_EDIT ? ((id) => (btn) => openAskEditor(id, btn)) : null,
-      doc.asksDone, CAN_EDIT ? ((id) => (btn) => reopenAsk(id, btn)) : null));
+      doc.asksDone, CAN_EDIT ? ((id) => (btn) => reopenAsk(id, btn)) : null,
+      CAN_EDIT ? ((id) => (btn) => deleteAsk(id, btn)) : null));
+    // 카테고리 항목 중 배지가 '확인필요'인 것 — 배지를 '확정'으로 바꾸면 여기서 빠진다
+    const flagged = flaggedItems();
+    if (flagged.length) {
+      main.appendChild(el('h3', { class: 'sub-title' }, '항목 중 확인필요 ' + flagged.length + '건'));
+      const g = el('div', { class: 'ios-group' });
+      const chs = collectChannels(doc);
+      for (const f of flagged) g.appendChild(cardFor(f.it, f.secId, chs, f.secName));
+      main.appendChild(g);
+    }
     return;
   }
   if (activeView === '__history') {
@@ -429,8 +440,74 @@ function paintMain() {
   const items = Array.isArray(sec.items) ? sec.items : [];
   const channels = collectChannels(doc);
   if (!items.length) grid.appendChild(el('div', { class: 'empty' }, '항목이 없어요.'));
-  for (const it of items) grid.appendChild(itemCard(it, copy, (CAN_EDIT && it.id) ? (btn) => openItemEditor(sec.id, it.id, btn) : null, channels, missingChannel));
+  for (const it of items) grid.appendChild(cardFor(it, sec.id, channels));
   main.appendChild(grid);
+}
+
+function cardFor(it, secId, channels, secName) {
+  const can = CAN_EDIT && it.id;
+  return itemCard(it, copy,
+    can ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
+    can ? (btn) => deleteItem(secId, it.id, btn) : null,
+    can ? (btn) => openTagPicker(secId, it.id, btn) : null,
+    secName || null);
+}
+function flaggedItems() {
+  const out = [];
+  for (const sec of (doc && Array.isArray(doc.sections) ? doc.sections : [])) {
+    for (const it of (Array.isArray(sec.items) ? sec.items : [])) {
+      if (it && it.tag === '확인필요') out.push({ it, secId: sec.id, secName: sec.title || sec.id });
+    }
+  }
+  return out;
+}
+
+/* ---- 배지 빠른 선택 (확정 / 확인필요 / 미정 / 없음) ---------- */
+let tagMenu = null;
+function closeTagMenu() {
+  if (tagMenu && tagMenu.parentNode) tagMenu.parentNode.removeChild(tagMenu);
+  tagMenu = null;
+  document.removeEventListener('click', onDocClickTag, true);
+}
+function onDocClickTag(e) { if (tagMenu && !tagMenu.contains(e.target)) closeTagMenu(); }
+function openTagPicker(secId, itemId, btn) {
+  if (!CAN_EDIT || !doc || editing) return;
+  if (tagMenu) { closeTagMenu(); return; }
+  const sec = (doc.sections || []).find((s) => s.id === secId);
+  const item = sec && (sec.items || []).find((it) => it.id === itemId);
+  if (!item) { toast('항목을 찾지 못했어요'); return; }
+  const cur = item.tag || '';
+  const menu = el('div', { class: 'tag-menu', role: 'menu' });
+  for (const o of TAG_OPTS) {
+    const b = el('button', { class: 'tag-opt' + (o.v === cur ? ' on' : ''), type: 'button', role: 'menuitemradio', 'aria-checked': o.v === cur ? 'true' : 'false' }, o.v ? o.t : '배지 없음');
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeTagMenu();
+      if (o.v === cur) return;
+      setItemTag(secId, itemId, item.label || itemId, sec.title || secId, cur, o.v, btn);
+    });
+    menu.appendChild(b);
+  }
+  menu.addEventListener('click', (e) => e.stopPropagation());
+  menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeTagMenu(); btn.focus(); } });
+  btn.parentNode.insertBefore(menu, btn.nextSibling);
+  tagMenu = menu;
+  setTimeout(() => document.addEventListener('click', onDocClickTag, true), 0);
+  const first = menu.querySelector('.tag-opt'); if (first) first.focus();
+}
+function setItemTag(secId, itemId, name, secName, oldTag, newTag, btn) {
+  const histNote = secName + ' · ' + name;
+  const apply = (curDoc) => {
+    const d = JSON.parse(JSON.stringify(curDoc));
+    const s = (d.sections || []).find((x) => x.id === secId);
+    const it = s && (s.items || []).find((x) => x.id === itemId);
+    if (!it || (it.tag || '') !== oldTag) { const e = new Error('다른 곳에서 먼저 바뀐어요.'); e.code = 'conflict'; throw e; }
+    if (newTag) it.tag = newTag; else delete it.tag;
+    if (!Array.isArray(d.history)) d.history = [];
+    d.history.push({ d: todayStr(), t: '직접 수정', by: '직접 수정', note: histNote });
+    return d;
+  };
+  runSimpleCommit(btn, apply, `[직접 수정] ${histNote}: 배지 ${newTag || '없음'}`, '배지를 ‘' + (newTag || '없음') + '’(으)로 바꿨어요', itemId);
 }
 
 function sectionTitle(text) {
@@ -451,7 +528,7 @@ function searchResults(q) {
   const grid = el('div', { class: 'ios-group' });
   const channels = collectChannels(doc);
   if (!hits.length) grid.appendChild(el('div', { class: 'empty' }, '찾는 내용이 없어요.'));
-  for (const h of hits) grid.appendChild(itemCard(h.it, copy, (CAN_EDIT && h.it.id) ? (btn) => openItemEditor(h.secId, h.it.id, btn) : null, channels, missingChannel));
+  for (const h of hits) grid.appendChild(cardFor(h.it, h.secId, channels));
   wrap.appendChild(grid);
   return wrap;
 }
@@ -978,6 +1055,68 @@ function reopenAsk(askId, btn) {
     editPending = false; editing = null; if (btn) btn.disabled = false;
     toast((e && e.code === 'conflict') ? '다른 곳에서 먼저 바뀐어요. 새로고침해 주세요.' : ((e && e.message) || '저장하지 못했어요.'));
   });
+}
+
+/* ---- 삭제 (휴지통 버튼) ----------------------------------
+   · 화면에서는 사라지고, 원본은 문서 안 trash 에 보관(필요 시 복구 가능)
+   · 히스토리에는 섹션·항목명만 남김 */
+function runSimpleCommit(btn, apply, notif, okMsg, key) {
+  editing = { type: 'delete', key };
+  editPending = true; if (btn) btn.disabled = true;
+  commitEdit(WIKI_ID, KEY, { apply, by: '직접 수정', notif }).then(() => {
+    editPending = false; editing = null; toast(okMsg); loadData(false);
+  }).catch((e) => {
+    editPending = false; editing = null; if (btn) btn.disabled = false;
+    toast((e && e.code === 'conflict') ? '다른 곳에서 먼저 바뀐어요. 새로고침해 주세요.' : ((e && e.message) || '저장하지 못했어요.'));
+  });
+}
+function pushTrash(d, entry) {
+  if (!Array.isArray(d.trash)) d.trash = [];
+  d.trash.push(Object.assign({ at: todayStr() }, entry));
+}
+function deleteItem(secId, itemId, btn) {
+  if (!CAN_EDIT || !doc || editing) return;
+  const sec = (doc.sections || []).find((s) => s.id === secId);
+  const item = sec && (sec.items || []).find((it) => it.id === itemId);
+  if (!item) { toast('항목을 찾지 못했어요'); return; }
+  const name = item.label || itemId;
+  if (!confirm('"' + name + '" 항목을 삭제할까요?')) return;
+  const histNote = (sec.title || secId) + ' · ' + name;
+  const apply = (curDoc) => {
+    const d = JSON.parse(JSON.stringify(curDoc));
+    const s = (d.sections || []).find((x) => x.id === secId);
+    const list = s && Array.isArray(s.items) ? s.items : [];
+    const i = list.findIndex((x) => x.id === itemId);
+    if (i === -1) { const e = new Error('이미 삭제됐거나 바뀐 항목이에요.'); e.code = 'conflict'; throw e; }
+    const [removed] = list.splice(i, 1);
+    pushTrash(d, { type: 'item', secId, index: i, item: removed });
+    if (!Array.isArray(d.history)) d.history = [];
+    d.history.push({ d: todayStr(), t: '삭제', by: '직접 수정', note: histNote });
+    return d;
+  };
+  runSimpleCommit(btn, apply, `[직접 수정] ${histNote}: 삭제`, '삭제했어요', itemId);
+}
+function deleteAsk(askId, btn) {
+  if (!CAN_EDIT || !doc || editing) return;
+  const ask = (doc.asks || []).find((a) => a.id === askId);
+  if (!ask) { toast('항목을 찾지 못했어요'); return; }
+  const name = ask.t || askId;
+  if (!confirm('"' + name + '" 항목을 삭제할까요?\n(확인이 끝난 항목이면 연필 → "확인 완료"를 쓰면 기록이 남아요)')) return;
+  const histNote = '확인 필요 · ' + name;
+  const apply = (curDoc) => {
+    const d = JSON.parse(JSON.stringify(curDoc));
+    const list = Array.isArray(d.asks) ? d.asks : [];
+    const before = list.length;
+    const i = list.findIndex((a) => a.id === askId);
+    if (i === -1) { const e = new Error('이미 삭제됐거나 바뀐 항목이에요.'); e.code = 'conflict'; throw e; }
+    const [removed] = list.splice(i, 1);
+    pushTrash(d, { type: 'ask', index: i, item: removed });
+    syncAskKpi(d, before);
+    if (!Array.isArray(d.history)) d.history = [];
+    d.history.push({ d: todayStr(), t: '삭제', by: '직접 수정', note: histNote });
+    return d;
+  };
+  runSimpleCommit(btn, apply, `[직접 수정] ${histNote}: 삭제`, '삭제했어요', askId);
 }
 
 /* ---- 폴링(문서 자동 반영) -------------------------------- */
