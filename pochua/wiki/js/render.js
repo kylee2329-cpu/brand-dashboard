@@ -907,14 +907,45 @@ export function itemCard(item, copy, onEdit, channels, onMissing, onDelete, onTa
   if (onDelete) headKids.push(delBtn(onDelete, '항목 삭제'));
   headKids.push(copyBtn(item, copy));
   card.appendChild(el('div', { class: 'item-head' + (onEdit ? ' has-edit' : '') }, headKids));
-  card.appendChild(el('div', { class: 'item-body' }, [valueBlock(item, copy, onQty)]));
+  const body = el('div', { class: 'item-body' }, [valueBlock(item, copy, onQty)]);
+  card.appendChild(body);
 
   // 본문이 언급한 공식 채널 — 아이콘 클릭 한 번에 바로 열기
   const chips = channelChips(item, channels, onMissing);
   if (chips.length) card.appendChild(el('div', { class: 'v-link-btns channels' }, chips));
 
+  let noteEl = null;
   if (item.note) {
-    card.appendChild(el('div', { class: 'item-note' }, String(item.note)));
+    noteEl = el('div', { class: 'item-note' }, String(item.note));
+    card.appendChild(noteEl);
+  }
+
+  // 긴 목록·표·일정·업체 블록은 기본 접힘(앞부분만) — 펼침 상태는 이 기기에 기억
+  const nRows = Array.isArray(item.rows) ? item.rows.length : 0;
+  const foldable = (item.kind === 'list' && nRows > 3) || (item.kind === 'timeline' && nRows > 3)
+    || (item.kind === 'table' && nRows > 4) || (item.kind === 'vendors' && nRows > 1);
+  if (foldable) {
+    const key = 'pochua_wiki_open:' + (item.id || item.label || '');
+    let open = false;
+    try { open = localStorage.getItem(key) === '1'; } catch (e) { /* ignore */ }
+    const unit = item.kind === 'vendors' ? '개 업체' : '줄';
+    const tg = el('button', { class: 'v-long-toggle fold-toggle', type: 'button' });
+    const apply = () => {
+      body.classList.toggle('folded', !open);
+      if (noteEl) noteEl.hidden = !open;
+      tg.textContent = open ? '접기 ▴' : '펼치기 ▾ (전체 ' + nRows + unit + ')';
+      tg.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    tg.addEventListener('click', (e) => {
+      e.stopPropagation();
+      open = !open;
+      try { if (open) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch (er) { /* ignore */ }
+      apply();
+      if (!open) { const r = card.getBoundingClientRect(); if (r.top < 0) card.scrollIntoView({ block: 'start' }); }
+    });
+    apply();
+    card.insertBefore(tg, noteEl || null);
+    if (noteEl) card.appendChild(noteEl);
   }
 
   // 카드 탭 → 복사 (버튼/링크/펼치기 제외) — 폰에서도 유지
