@@ -507,8 +507,51 @@ function valStock(item, h) {
   const wrap = el('div', { class: 'stock' });
   const sum = el('div', { class: 'al-sum' });
   const byItem = el('div', { class: 'st-items' });
-  wrap.appendChild(sum); wrap.appendChild(byItem);
+  // 물량 배분 플랜과 연결: 배분 항목별 배정 − 그 항목으로 나간 출고 = 남은 수량
+  const alloc = Array.isArray(item._alloc) ? item._alloc : [];
+  const byAlloc = el('div', { class: 'st-alloc' });
+  wrap.appendChild(sum); wrap.appendChild(byAlloc); wrap.appendChild(byItem);
+  let dl = null;
+  if (h && alloc.length) {
+    dl = el('datalist', { id: 'st-alloc-names' });
+    for (const a of alloc) dl.appendChild(el('option', { value: String(a[1] || '') }));
+    wrap.appendChild(dl);
+  }
+  function paintAlloc() {
+    byAlloc.textContent = '';
+    if (!alloc.length) return;
+    const outBy = new Map(); let unmatched = 0;
+    const names = new Set(alloc.map((a) => String(a[1] || '').trim()));
+    for (const r of rows) {
+      if (r.type !== '출고') continue;
+      const w = String(r.who || '').trim(); const q = toNum(r.qty);
+      if (names.has(w)) outBy.set(w, (outBy.get(w) || 0) + q); else unmatched += q;
+    }
+    byAlloc.appendChild(el('div', { class: 'st-sub' }, '배분별 재고 (물량 배분 플랜 기준)'));
+    const t = el('table', { class: 'v-table al-table' });
+    t.appendChild(el('thead', {}, [el('tr', {}, ['배분 항목', '배정', '출고', '남은 수량'].map((x) => el('th', {}, x)))]));
+    const tb = el('tbody');
+    const groups = [];
+    for (const a of alloc) { const g = String(a[0] || '기타'); let G = groups.find((x) => x.name === g); if (!G) { G = { name: g, rows: [] }; groups.push(G); } G.rows.push(a); }
+    let tA = 0, tO = 0;
+    for (const G of groups) {
+      tb.appendChild(el('tr', { class: 'al-group' }, [el('td', { colspan: '4' }, G.name)]));
+      let gA = 0, gO = 0;
+      for (const a of G.rows) {
+        const n = String(a[1] || '').trim(); const q = toNum(a[2]); const o = outBy.get(n) || 0; const left = q - o;
+        gA += q; gO += o;
+        tb.appendChild(el('tr', {}, [el('td', {}, n), el('td', { class: 'num' }, fmt(q)), el('td', { class: 'num' }, o ? fmt(o) : '-'), el('td', { class: 'num st-now' + (left < 0 ? ' neg' : '') }, fmt(left))]));
+      }
+      tb.appendChild(el('tr', { class: 'al-subtotal' }, [el('td', {}, G.name + ' 소계'), el('td', { class: 'num' }, fmt(gA)), el('td', { class: 'num' }, gO ? fmt(gO) : '-'), el('td', { class: 'num' }, fmt(gA - gO))]));
+      tA += gA; tO += gO;
+    }
+    if (unmatched) tb.appendChild(el('tr', {}, [el('td', {}, [el('div', {}, '배분 항목 없는 출고'), el('div', { class: 'al-note' }, '거래처·채널을 배분 항목 이름으로 고르면 위 줄에서 빠져요')]), el('td', {}, ''), el('td', { class: 'num' }, fmt(unmatched)), el('td', {}, '')]));
+    tb.appendChild(el('tr', { class: 'al-total' }, [el('td', {}, '배분 합계'), el('td', { class: 'num' }, fmt(tA)), el('td', { class: 'num' }, tO ? fmt(tO) : '-'), el('td', { class: 'num st-now' }, fmt(tA - tO))]));
+    t.appendChild(tb);
+    byAlloc.appendChild(el('div', { class: 'v-table-wrap al-wrap' }, t));
+  }
   function paintSum() {
+    paintAlloc();
     const c = stockCompute(rows);
     sum.textContent = '';
     const tile = (l, v, cls) => el('div', { class: 'al-tile' + (cls ? ' ' + cls : '') }, [el('div', { class: 'al-tile-l' }, l), el('div', { class: 'al-tile-v' }, v)]);
@@ -571,7 +614,7 @@ function valStock(item, h) {
       cell('type', sel),
       cell('name', inp(r.name, { placeholder: '품목' })),
       cell('qty', inp(fmt(toNum(r.qty)), { inputmode: 'numeric' })),
-      cell('who', inp(r.who, { placeholder: '거래처·채널' })),
+      cell('who', inp(r.who, { placeholder: dl ? '배분 항목 선택/입력' : '거래처·채널', list: dl ? 'st-alloc-names' : null })),
       cell('memo', inp(r.memo, { placeholder: '메모' })),
     ]));
   }

@@ -444,7 +444,14 @@ function paintMain() {
   main.appendChild(grid);
 }
 
-function cardFor(it, secId, channels, secName) {
+function findAllocRows() {
+  for (const s of (doc && Array.isArray(doc.sections) ? doc.sections : [])) {
+    for (const x of (Array.isArray(s.items) ? s.items : [])) if (x && x.kind === 'alloc' && Array.isArray(x.rows)) return x.rows;
+  }
+  return [];
+}
+function cardFor(it0, secId, channels, secName) {
+  const it = (it0 && it0.kind === 'stock') ? Object.assign({}, it0, { _alloc: findAllocRows() }) : it0; // 화면용 사본(저장 안 됨)
   const can = CAN_EDIT && it.id;
   return itemCard(it, copy,
     (can && it.kind !== 'stock') ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
