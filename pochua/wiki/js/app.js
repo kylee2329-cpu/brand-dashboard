@@ -479,9 +479,86 @@ function stockLocate(d, secId, itemId) {
   return it;
 }
 const STOCK_KEY_KO = { d: '날짜', type: '구분', name: '품목', qty: '수량', who: '거래처', memo: '메모' };
+function findAllocRef(d) {
+  for (const s of (d && Array.isArray(d.sections) ? d.sections : [])) {
+    for (const x of (Array.isArray(s.items) ? s.items : [])) if (x && x.kind === 'alloc' && Array.isArray(x.rows)) return { s, it: x };
+  }
+  return null;
+}
+// 배분 항목 편집(재고 탭에서): 물량 배분 표의 rows 를 직접 고친다
+function allocEditor(stockSecId, stockItemId) {
+  const num = (v) => Number(String(v == null ? '' : v).replace(/[^0-9.-]/g, '')) || 0;
+  const getRow = (d, i, name) => {
+    const ref = findAllocRef(d);
+    const row = ref && ref.it.rows[i];
+    if (!row || String(row[1] || '').trim() !== name) { const e = new Error('conflict'); e.code = 'conflict'; throw e; }
+    return { ref, row };
+  };
+  const hist = (d, note) => { if (!Array.isArray(d.history)) d.history = []; d.history.push({ d: todayStr(), t: '직접 수정', by: '직접 수정', note }); };
+  return {
+    setQty(i, name, ov, nv) {
+      allocFocus = false;
+      const apply = (cur) => {
+        const d = JSON.parse(JSON.stringify(cur));
+        const { row } = getRow(d, i, name);
+        if (num(row[2]) !== ov) { const e = new Error('conflict'); e.code = 'conflict'; throw e; }
+        row[2] = String(nv);
+        hist(d, '물량 배분 · ' + name + ' 배정 수량');
+        return d;
+      };
+      stockQueue(apply, `[직접 수정] 물량 배분 · ${name}: 배정 ${ov} → ${nv}`, name + ' 배정 ' + nv.toLocaleString('ko-KR') + '개로 저장했어요');
+    },
+    rename(i, name, nv) {
+      allocFocus = false;
+      const apply = (cur) => {
+        const d = JSON.parse(JSON.stringify(cur));
+        const { ref, row } = getRow(d, i, name);
+        if (ref.it.rows.some((r, j) => j !== i && String(r[1] || '').trim() === nv)) { const e = new Error('같은 이름의 배분 항목이 이미 있어요.'); throw e; }
+        row[1] = nv;
+        // 재고 출고 내역의 거래처·채널도 같이 바꿔 연결 유지
+        const ss = (d.sections || []).find((x) => x.id === stockSecId);
+        const st = ss && (ss.items || []).find((x) => x.id === stockItemId);
+        for (const r of (st && Array.isArray(st.rows) ? st.rows : [])) if (r && String(r.who || '').trim() === name) r.who = nv;
+        hist(d, '물량 배분 · ' + name + ' → ' + nv + ' (이름 변경)');
+        return d;
+      };
+      stockQueue(apply, `[직접 수정] 물량 배분 항목 이름: ${name} → ${nv}`, '항목 이름을 바꿨어요');
+    },
+    add(group, btn) {
+      if (btn) btn.disabled = true;
+      const apply = (cur) => {
+        const d = JSON.parse(JSON.stringify(cur));
+        const ref = findAllocRef(d);
+        if (!ref) throw new Error('물량 배분 표를 찾지 못했어요.');
+        const rows = ref.it.rows;
+        let name = '새 항목'; let k = 2;
+        while (rows.some((r) => String(r[1] || '').trim() === name)) name = '새 항목 ' + (k++);
+        let at = -1; rows.forEach((r, j) => { if (String(r[0] || '') === group) at = j; });
+        rows.splice(at === -1 ? rows.length : at + 1, 0, [group, name, '0', '', '']);
+        hist(d, '물량 배분 · ' + group + ' 항목 추가');
+        return d;
+      };
+      stockQueue(apply, `[직접 수정] 물량 배분 · ${group} 항목 추가`, group + ' 항목을 추가했어요 — 이름과 수량을 고쳐 주세요');
+    },
+    del(i, name, outQty, btn) {
+      if (!confirm('배분 항목 "' + name + '"을(를) 삭제할까요?' + (outQty ? '\n이 항목으로 나간 출고 ' + outQty + '개는 ‘배분 항목 없는 출고’로 옮겨져요.' : ''))) return;
+      if (btn) btn.disabled = true;
+      const apply = (cur) => {
+        const d = JSON.parse(JSON.stringify(cur));
+        const { ref } = getRow(d, i, name);
+        const [rm] = ref.it.rows.splice(i, 1);
+        pushTrash(d, { type: 'allocRow', secId: ref.s.id, itemId: ref.it.id, index: i, item: rm });
+        hist(d, '물량 배분 · ' + name + ' 삭제');
+        return d;
+      };
+      stockQueue(apply, `[직접 수정] 물량 배분 항목 삭제: ${name}`, '삭제했어요');
+    },
+  };
+}
 function stockHandler(secId, itemId) {
   const norm = (k, v) => k === 'qty' ? String(Number(String(v == null ? '' : v).replace(/[^0-9.-]/g, '')) || 0) : String(v == null ? '' : v).trim();
   return {
+    alloc: allocEditor(secId, itemId),
     focus() { allocFocus = true; if (!editing) editing = { type: 'alloc' }; },
     blur() { allocFocus = false; setTimeout(allocSettle, 0); },
     saveRow(id, key, ov, nv) {
