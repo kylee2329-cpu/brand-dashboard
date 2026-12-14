@@ -296,6 +296,8 @@ export function copyTextOf(item) {
     }
     case 'vendors':
       return vendorsToText(item.rows);
+    case 'alloc':
+      return allocToText(item);
     case 'list':
       return (Array.isArray(item.rows) ? item.rows : []).join('\n');
     case 'timeline':
@@ -351,6 +353,127 @@ function valLong(item) {
     toggle.textContent = collapsed ? '펼치기' : '접기';
   });
   return el('div', {}, [block, toggle]);
+}
+
+/* ---- 물량 배분 자동 계산 (kind: 'alloc') ----------------------
+   value: 초도 생산 수량 · rows: [[구분, 항목, 수량, 판매가, 메모]]
+   소계·합계·비중·예상매출(세별도 = 수량×판매가÷1.1)은 화면에서 자동 계산 */
+const toNum = (v) => { const n = Number(String(v == null ? '' : v).replace(/[^0-9.-]/g, '')); return isFinite(n) ? n : 0; };
+const fmt = (n) => Math.round(n).toLocaleString('ko-KR');
+export function allocToText(item) {
+  const rows = Array.isArray(item.rows) ? item.rows : [];
+  return rows.map((r) => (Array.isArray(r) ? r : []).map((c) => String(c == null ? '' : c)).join(' | ')).join('\n');
+}
+export function allocFromText(t) {
+  return String(t || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((line) => {
+    const c = line.split('|').map((s) => s.trim());
+    while (c.length < 5) c.push('');
+    c[2] = String(toNum(c[2]));
+    c[3] = c[3] ? String(toNum(c[3])) : '';
+    return c.slice(0, 5);
+  });
+}
+export function allocCompute(rows, total) {
+  const groups = [];
+  for (const [i, r] of (Array.isArray(rows) ? rows : []).entries()) {
+    const g = String((r && r[0]) || '기타');
+    let grp = groups.find((x) => x.name === g);
+    if (!grp) { grp = { name: g, rows: [], qty: 0, rev: 0 }; groups.push(grp); }
+    const qty = toNum(r[2]); const price = toNum(r[3]);
+    const rev = price ? qty * price / 1.1 : 0;
+    grp.rows.push({ i, name: String(r[1] || ''), qty, price, rev, note: String(r[4] || '') });
+    grp.qty += qty; grp.rev += rev;
+  }
+  const sum = groups.reduce((a, g) => a + g.qty, 0);
+  const rev = groups.reduce((a, g) => a + g.rev, 0);
+  const plan = toNum(total);
+  return { groups, sum, rev, plan, diff: plan ? plan - sum : 0 };
+}
+function valAlloc(item, onQty) {
+  const rows = (Array.isArray(item.rows) ? item.rows : []).map((r) => (Array.isArray(r) ? r.slice() : []));
+  const wrap = el('div', { class: 'alloc' });
+  const summary = el('div', { class: 'al-sum' });
+  const tableWrap = el('div', { class: 'v-table-wrap al-wrap', tabindex: '0', role: 'region', 'aria-label': (item.label || '') + ' 표' });
+  wrap.appendChild(summary); wrap.appendChild(tableWrap);
+  const inputs = [];
+  function paintSummary(c) {
+    summary.textContent = '';
+    const tile = (l, v, cls) => el('div', { class: 'al-tile' + (cls ? ' ' + cls : '') }, [el('div', { class: 'al-tile-l' }, l), el('div', { class: 'al-tile-v' }, v)]);
+    if (c.plan) summary.appendChild(tile('초도 생산', fmt(c.plan) + '개'));
+    summary.appendChild(tile('배분 합계', fmt(c.sum) + '개'));
+    if (c.plan) {
+      const d = c.diff;
+      summary.appendChild(tile(d === 0 ? '차이' : d > 0 ? '미배정' : '초과', d === 0 ? '딱 맞음' : fmt(Math.abs(d)) + '개', d === 0 ? 'ok' : 'bad'));
+    }
+    for (const g of c.groups) summary.appendChild(tile(g.name, fmt(g.qty) + '개' + (c.plan ? ' · ' + Math.round(g.qty / c.plan * 1000) / 10 + '%' : '')));
+    if (c.rev) summary.appendChild(tile('예상매출(세별도)', fmt(c.rev) + '원'));
+  }
+  function paintTable() {
+    const c = allocCompute(rows, item.value);
+    const base = c.plan || c.sum || 1;
+    tableWrap.textContent = '';
+    inputs.length = 0;
+    const table = el('table', { class: 'v-table al-table' });
+    table.appendChild(el('thead', {}, [el('tr', {}, ['항목', '수량', '비중', '판매가', '예상매출(세별도)'].map((h) => el('th', {}, h)))]));
+    const tb = el('tbody');
+    for (const g of c.groups) {
+      tb.appendChild(el('tr', { class: 'al-group' }, [el('td', { colspan: '5' }, g.name)]));
+      for (const r of g.rows) {
+        let qtyCell;
+        if (onQty) {
+          const inp = el('input', { class: 'al-qty', type: 'text', inputmode: 'numeric', value: fmt(r.qty), 'aria-label': r.name + ' 수량' });
+          inp.dataset.i = String(r.i); inp.dataset.orig = String(r.qty);
+          inp.addEventListener('click', (e) => e.stopPropagation());
+          inp.addEventListener('focus', () => { inp.value = String(toNum(inp.value)); inp.select(); onQty.focus(); });
+          inp.addEventListener('input', () => { rows[r.i][2] = String(toNum(inp.value)); repaintNumbers(); });
+          const done = () => {
+            const nv = toNum(inp.value); const ov = toNum(inp.dataset.orig);
+            inp.value = fmt(nv);
+            if (nv !== ov) { inp.dataset.orig = String(nv); onQty.commit(r.i, ov, nv, r.name); }
+            else onQty.blur();
+          };
+          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } if (e.key === 'Escape') { inp.value = inp.dataset.orig; rows[r.i][2] = inp.dataset.orig; repaintNumbers(); inp.blur(); } });
+          inp.addEventListener('blur', done);
+          inputs.push(inp);
+          qtyCell = el('td', { class: 'num' }, inp);
+        } else qtyCell = el('td', { class: 'num' }, fmt(r.qty));
+        tb.appendChild(el('tr', {}, [
+          el('td', {}, [el('div', {}, r.name), r.note ? el('div', { class: 'al-note' }, r.note) : null]),
+          qtyCell,
+          el('td', { class: 'num al-pct', dataset: { i: String(r.i) } }, Math.round(r.qty / base * 1000) / 10 + '%'),
+          el('td', { class: 'num' }, r.price ? fmt(r.price) : '-'),
+          el('td', { class: 'num al-rev', dataset: { i: String(r.i) } }, r.price ? fmt(r.rev) : '-'),
+        ]));
+      }
+      tb.appendChild(el('tr', { class: 'al-subtotal' }, [
+        el('td', {}, g.name + ' 소계'), el('td', { class: 'num' }, fmt(g.qty)),
+        el('td', { class: 'num' }, Math.round(g.qty / base * 1000) / 10 + '%'), el('td', {}, ''),
+        el('td', { class: 'num' }, g.rev ? fmt(g.rev) : '-'),
+      ]));
+    }
+    tb.appendChild(el('tr', { class: 'al-total' }, [
+      el('td', {}, '배분 합계'), el('td', { class: 'num' }, fmt(c.sum)),
+      el('td', { class: 'num' }, Math.round(c.sum / base * 1000) / 10 + '%'), el('td', {}, ''),
+      el('td', { class: 'num' }, c.rev ? fmt(c.rev) : '-'),
+    ]));
+    table.appendChild(tb);
+    tableWrap.appendChild(table);
+    paintSummary(c);
+  }
+  // 입력 중에는 포커스를 잃지 않도록 숫자 칸만 다시 계산
+  function repaintNumbers() {
+    const c = allocCompute(rows, item.value);
+    const base = c.plan || c.sum || 1;
+    const byI = {}; for (const g of c.groups) for (const r of g.rows) byI[r.i] = r;
+    tableWrap.querySelectorAll('.al-pct').forEach((td) => { const r = byI[td.dataset.i]; if (r) td.textContent = Math.round(r.qty / base * 1000) / 10 + '%'; });
+    tableWrap.querySelectorAll('.al-rev').forEach((td) => { const r = byI[td.dataset.i]; if (r) td.textContent = r.price ? fmt(r.rev) : '-'; });
+    const subs = tableWrap.querySelectorAll('.al-subtotal');
+    c.groups.forEach((g, gi) => { const tds = subs[gi] && subs[gi].children; if (tds) { tds[1].textContent = fmt(g.qty); tds[2].textContent = Math.round(g.qty / base * 1000) / 10 + '%'; tds[4].textContent = g.rev ? fmt(g.rev) : '-'; } });
+    const tot = tableWrap.querySelector('.al-total'); if (tot) { tot.children[1].textContent = fmt(c.sum); tot.children[2].textContent = Math.round(c.sum / base * 1000) / 10 + '%'; tot.children[4].textContent = c.rev ? fmt(c.rev) : '-'; }
+    paintSummary(c);
+  }
+  paintTable();
+  return wrap;
 }
 
 /* ---- 업체별 블록 (kind: 'vendors') ---------------------------
@@ -527,13 +650,14 @@ function delBtn(onDelete, aria) {
   return b;
 }
 
-function valueBlock(item, copy) {
+function valueBlock(item, copy, onQty) {
   switch (item.kind) {
     case 'link': return valLink(item);
     case 'number': return valNumber(item);
     case 'long': return valLong(item);
     case 'table': return valTable(item);
     case 'vendors': return valVendors(item);
+    case 'alloc': return valAlloc(item, onQty);
     case 'list': return valList(item);
     case 'timeline': return valTimeline(item);
     case 'text':
@@ -593,7 +717,7 @@ function channelChips(item, channels, onMissing) {
 
 /** 항목 카드 — 탭/길게 누르면 복사(copy 콜백) · onEdit 있으면 연필 노출(private)
     channels: collectChannels(doc) 결과 · onMissing: 주소 미등록 안내(toast) */
-export function itemCard(item, copy, onEdit, channels, onMissing, onDelete, onTag, secName) {
+export function itemCard(item, copy, onEdit, channels, onMissing, onDelete, onTag, secName, onQty) {
   const isTable = item.kind === 'table';
   const card = el('div', { class: 'ios-row' + (isTable ? ' ios-row--table' : ''), dataset: { kind: item.kind || 'text' } });
 
@@ -608,7 +732,7 @@ export function itemCard(item, copy, onEdit, channels, onMissing, onDelete, onTa
   if (onDelete) headKids.push(delBtn(onDelete, '항목 삭제'));
   headKids.push(copyBtn(item, copy));
   card.appendChild(el('div', { class: 'item-head' + (onEdit ? ' has-edit' : '') }, headKids));
-  card.appendChild(el('div', { class: 'item-body' }, [valueBlock(item, copy)]));
+  card.appendChild(el('div', { class: 'item-body' }, [valueBlock(item, copy, onQty)]));
 
   // 본문이 언급한 공식 채널 — 아이콘 클릭 한 번에 바로 열기
   const chips = channelChips(item, channels, onMissing);

@@ -12,10 +12,10 @@
 <meta name="apple-mobile-web-app-title" content="포츄아">
 <meta name="robots" content="noindex, nofollow">
 <title>포츄아 위키</title>
-<link rel="manifest" href="./manifest.json?v=10">
-<link rel="icon" type="image/png" sizes="48x48" href="./favicon.png?v=10">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=10">
-<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=10">
+<link rel="manifest" href="./manifest.json?v=11">
+<link rel="icon" type="image/png" sizes="48x48" href="./favicon.png?v=11">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=11">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=11">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
 <style>
   :root {
@@ -214,6 +214,21 @@
     .vd-det-v { flex: 1; min-width: 0; }
     .vd-note { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--sep); padding-top: 7px; }
     @media (max-width: 620px) { .vd-total .vd-stats { flex-direction: column; } }
+    .al-sum { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+    .al-tile { background: var(--chip); border-radius: 10px; padding: 7px 11px; min-width: 92px; }
+    .al-tile-l { font-size: 11px; font-weight: 600; color: var(--muted-2); }
+    .al-tile-v { font-size: 15px; font-weight: 700; margin-top: 1px; white-space: nowrap; }
+    .al-tile.ok .al-tile-v { color: var(--good); }
+    .al-tile.bad { background: var(--bad-soft); }
+    .al-tile.bad .al-tile-v { color: var(--bad); }
+    .al-table td.num, .al-table th:not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .al-table tr.al-group td { font-weight: 700; background: var(--chip); font-size: 13px; }
+    .al-table tr.al-subtotal td { font-weight: 600; color: var(--muted); border-top: 1px solid var(--sep); }
+    .al-table tr.al-total td { font-weight: 800; border-top: 2px solid var(--sep); }
+    .al-note { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+    .al-qty { width: 78px; text-align: right; font: inherit; font-weight: 700; font-variant-numeric: tabular-nums; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--sep); background: var(--card); color: inherit; }
+    .al-qty:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .v-table-wrap.al-wrap { max-height: none; overflow-y: visible; }
     .sub-title { font-size: 15px; font-weight: 700; color: var(--muted); margin: 8px 4px 10px; }
   .kpi { position: relative; }
   .kpi .ebtn { position: absolute; top: 4px; right: 4px; margin: 0; }

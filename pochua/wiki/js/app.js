@@ -8,7 +8,7 @@ import { getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId
 import { newKey, looksLikeKey } from './crypto.js';
 import {
   el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock,
-  svgIcon, collectChannels, APP_ICON, vendorsToText, vendorsFromText,
+  svgIcon, collectChannels, APP_ICON, vendorsToText, vendorsFromText, allocToText, allocFromText,
 } from './render.js';
 
 /* ---- URL / 모드 / 자격 복원 --------------------------------
@@ -450,7 +450,47 @@ function cardFor(it, secId, channels, secName) {
     can ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
     can ? (btn) => deleteItem(secId, it.id, btn) : null,
     can ? (btn) => openTagPicker(secId, it.id, btn) : null,
-    secName || null);
+    secName || null,
+    (can && it.kind === 'alloc') ? allocQtyHandler(secId, it.id) : null);
+}
+
+/* ---- 물량 배분표: 수량 칸 바로 수정 → 자동 저장 ----------------
+   · 입력 중에는 폴링 재그리기를 막고(editing), 칸을 떠나면 그 한 줄만 저장
+   · 저장은 순서대로(큐) — 다른 곳에서 먼저 바뀐 수량이면 덮어쓰지 않음 */
+let allocFocus = false;
+let allocQueue = Promise.resolve();
+let allocPendingN = 0;
+function allocSettle() {
+  if (!allocFocus && allocPendingN === 0 && editing && editing.type === 'alloc') { editing = null; loadData(false); }
+}
+function allocQtyHandler(secId, itemId) {
+  return {
+    focus() { allocFocus = true; if (!editing) editing = { type: 'alloc' }; },
+    blur() { allocFocus = false; setTimeout(allocSettle, 0); },
+    commit(i, ov, nv, name) {
+      allocFocus = false;
+      allocPendingN++;
+      const sec = (doc.sections || []).find((s) => s.id === secId);
+      const histNote = (sec ? (sec.title || secId) : secId) + ' · 물량 배분 · ' + name;
+      const apply = (curDoc) => {
+        const d = JSON.parse(JSON.stringify(curDoc));
+        const s = (d.sections || []).find((x) => x.id === secId);
+        const it = s && (s.items || []).find((x) => x.id === itemId);
+        const row = it && Array.isArray(it.rows) ? it.rows[i] : null;
+        if (!row || String(row[1]) !== name || Number(String(row[2]).replace(/[^0-9.-]/g, '')) !== ov) {
+          const e = new Error('다른 곳에서 먼저 바뀐 수량이에요. 새로고침 후 다시 입력해 주세요.'); e.code = 'conflict'; throw e;
+        }
+        row[2] = String(nv);
+        if (!Array.isArray(d.history)) d.history = [];
+        d.history.push({ d: todayStr(), t: '직접 수정', by: '직접 수정', note: histNote });
+        return d;
+      };
+      allocQueue = allocQueue.then(() => commitEdit(WIKI_ID, KEY, { apply, by: '직접 수정', notif: `[직접 수정] ${histNote}: 수량 ${ov} → ${nv}` })
+        .then(() => toast(name + ' ' + nv.toLocaleString('ko-KR') + '개로 저장했어요'))
+        .catch((e) => toast((e && e.message) || '저장하지 못했어요.'))
+        .finally(() => { allocPendingN--; allocSettle(); }));
+    },
+  };
 }
 function flaggedItems() {
   const out = [];
@@ -887,6 +927,11 @@ function openItemEditor(secId, itemId, pencilBtn) {
     add('rows', etextarea(listFmt(item.rows), '한 줄에 하나씩'), '목록 (한 줄에 하나)', (s) => listParse(s));
   } else if (kind === 'timeline') {
     add('rows', etextarea(tlFmt(item.rows), '날짜 | 내용'), '일정 (날짜 | 내용, 한 줄에 하나)', (s) => tlParse(s));
+  } else if (kind === 'alloc') {
+    add('value', einput(item.value, { inputmode: 'numeric', placeholder: '예: 5000' }), '초도 생산 수량 (배분 합계와 비교)', (s) => String(s).replace(/[^0-9]/g, ''));
+    const ta = etextarea(allocToText(item), '판매용 | 스마트스토어 | 100 | 8900 | 메모');
+    ta.rows = 18;
+    add('rows', ta, '배분 목록 (구분 | 항목 | 수량 | 판매가 | 메모, 한 줄에 하나 · 판매가 비우면 매출 없음)', (s) => allocFromText(s));
   } else if (kind === 'vendors') {
     const ta = etextarea(vendorsToText(item.rows), '업체: …\n수량: …\n비용: …\n기간: …');
     ta.rows = 18;
@@ -924,6 +969,7 @@ function openItemEditor(secId, itemId, pencilBtn) {
       } else {
         const v = parseOf[k](ctl[k].value); nv[k] = v; changed.push(k);
         if (k === 'rows' && kind === 'list') parts.push('목록 ' + v.join(' / '));
+        else if (k === 'rows' && kind === 'alloc') parts.push('배분 ' + v.map((r) => r[1] + ' ' + r[2]).join(' / '));
         else if (k === 'rows' && kind === 'vendors') parts.push('업체 블록 ' + v.map((r) => r.name).join(' / '));
         else if (k === 'rows' && kind === 'timeline') parts.push('일정 ' + v.map((r) => r.join(' ')).join(' / '));
         else if (k === 'tag') parts.push('배지 ' + (v || '없음'));
