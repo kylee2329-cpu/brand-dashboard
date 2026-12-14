@@ -12,10 +12,10 @@
 <meta name="apple-mobile-web-app-title" content="포츄아">
 <meta name="robots" content="noindex, nofollow">
 <title>포츄아 위키</title>
-<link rel="manifest" href="./manifest.json?v=17">
-<link rel="icon" type="image/png" sizes="48x48" href="./favicon.png?v=17">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=17">
-<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=17">
+<link rel="manifest" href="./manifest.json?v=18">
+<link rel="icon" type="image/png" sizes="48x48" href="./favicon.png?v=18">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=18">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=18">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
 <style>
   :root {
@@ -286,7 +286,33 @@
     .cal .st-del-td { width: 36px; padding: 2px !important; }
     .cal .st-add { margin-top: 8px; }
     @media (max-width: 620px) { .cal-cell { min-height: 64px; } .cal-ev { font-size: 9.5px; padding: 1px 3px; -webkit-line-clamp: 3; } }
-    .sub-title { font-size: 15px; font-weight: 700; color: var(--muted); margin: 8px 4px 10px; }
+    .ch-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+    .ch-fbtn { border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; border-radius: 980px; background: var(--chip); color: var(--muted); min-height: 34px; }
+    .ch-fbtn.on { background: var(--accent); color: #fff; }
+    .ch-fn { margin-left: 5px; opacity: .75; font-weight: 600; }
+    .ch-round { font-size: 14.5px; font-weight: 800; margin: 14px 2px 8px; display: flex; align-items: center; gap: 8px; }
+    .ch-round-n { font-size: 12px; font-weight: 600; color: var(--muted); }
+    .ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .ch-card { position: relative; display: flex; flex-direction: column; gap: 3px; text-align: left; border: 0; cursor: pointer; font: inherit; color: inherit; background: var(--chip); border-radius: 14px; padding: 8px 8px 10px; min-width: 0; }
+    .ch-card:hover { background: var(--chip-hover); }
+    .ch-card.dim .ch-thumb { opacity: .55; filter: grayscale(.4); }
+    .ch-thumb { width: 100%; aspect-ratio: 1 / 1; object-fit: contain; background: #fff; border-radius: 10px; display: block; }
+    .ch-noimg { display: grid; place-items: center; font-size: 26px; font-weight: 800; color: var(--muted); background: var(--card); }
+    .ch-st { position: absolute; top: 12px; left: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+    .ch-name { font-size: 15px; font-weight: 800; margin-top: 4px; word-break: keep-all; }
+    .ch-meta { font-size: 12px; color: var(--muted); }
+    .ch-desc { font-size: 12.5px; line-height: 1.4; color: var(--muted-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: keep-all; }
+    .ch-view { z-index: 95; }
+    .ch-view-panel { background: var(--card); border-radius: 20px; box-shadow: var(--shadow-lg); width: 100%; max-width: 480px; max-height: 92vh; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .ch-view-img { width: 100%; max-height: 62vh; object-fit: contain; background: #fff; border-radius: 14px; display: block; }
+    .ch-view-name { font-size: 19px; font-weight: 800; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ch-view-desc { font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; margin-top: 6px; }
+    .ch-view-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ch-view-acts .btn { flex: 1; text-align: center; text-decoration: none; }
+    .ch-edit-prev { background: var(--field); border-radius: 12px; min-height: 90px; display: grid; place-items: center; padding: 8px; font-size: 13px; color: var(--muted); text-align: center; }
+    .ch-edit-prev img { max-width: 100%; max-height: 220px; border-radius: 8px; }
+    .ch-del { color: var(--bad); }
+    @media (max-width: 620px) { .ch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }    .sub-title { font-size: 15px; font-weight: 700; color: var(--muted); margin: 8px 4px 10px; }
   .kpi { position: relative; }
   .kpi .ebtn { position: absolute; top: 4px; right: 4px; margin: 0; }
   .ask-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }

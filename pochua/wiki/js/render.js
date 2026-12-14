@@ -302,6 +302,8 @@ export function copyTextOf(item) {
       return stockToText(item.rows);
     case 'calendar':
       return calToText(item.rows);
+    case 'chars':
+      return charsToText(item.rows);
     case 'list':
       return (Array.isArray(item.rows) ? item.rows : []).join('\n');
     case 'timeline':
@@ -748,6 +750,96 @@ function valCalendar(item, h) {
   return wrap;
 }
 
+/* ---- 캐릭터 후보 보드 (kind: 'chars') ---------------------------
+   rows: [{ id, name, by, date:'YYYY-MM-DD', round, status, desc, img:'data:image/...', link }]
+   라운드(제안 묶음)별 카드 갤러리 · 상태 필터 · 카드 누르면 크게 보기 · 편집 모드: 수정·추가 */
+export const CHAR_STATUS = ['확정', '잠정 확정', '유력', '검토 중', '보류', '지난 후보'];
+const CHAR_CLASS = { '확정': 'c3', '잠정 확정': 'c2', '유력': 'c5', '검토 중': 'c6', '보류': 'c7', '지난 후보': 'c7' };
+let charFilter = '전체';
+export function charsToText(rows) {
+  return (Array.isArray(rows) ? rows : []).map((r) => [r.date || '', r.round || '', r.name || '', r.by || '', r.status || '', r.desc || '', r.link || ''].join('\t')).join('\n');
+}
+function charImg(r, cls) {
+  const src = typeof r.img === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/.test(r.img) ? r.img : null;
+  if (src) return el('img', { class: cls, src, alt: String(r.name || '캐릭터 후보'), loading: 'lazy', decoding: 'async' });
+  return el('div', { class: cls + ' ch-noimg' }, String(r.name || '?').slice(0, 2));
+}
+function openCharView(r, h) {
+  const old = document.querySelector('.ch-view'); if (old) old.remove();
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const meta = [r.by, mdLabel(r.date), r.round].filter(Boolean).join(' · ');
+  const link = safeUrl(r.link);
+  const acts = el('div', { class: 'ch-view-acts' }, [
+    link ? el('a', { class: 'btn btn-ghost', href: link, target: '_blank', rel: 'noopener noreferrer' }, '원본 보기') : null,
+    h ? (() => { const b = el('button', { class: 'btn btn-primary', type: 'button' }, '수정'); b.addEventListener('click', () => { close(); h.edit(r); }); return b; })() : null,
+    (() => { const b = el('button', { class: 'btn btn-ghost', type: 'button' }, '닫기'); b.addEventListener('click', close); return b; })(),
+  ]);
+  const panel = el('div', { class: 'ch-view-panel', role: 'dialog', 'aria-label': String(r.name || '캐릭터 후보') }, [
+    charImg(r, 'ch-view-img'),
+    el('div', { class: 'ch-view-text' }, [
+      el('div', { class: 'ch-view-name' }, [String(r.name || ''), ' ', el('span', { class: 'cal-chip ' + (CHAR_CLASS[r.status] || 'c6') }, r.status || '검토 중')]),
+      meta ? el('div', { class: 'ch-meta' }, meta) : null,
+      r.desc ? el('div', { class: 'ch-view-desc' }, String(r.desc)) : null,
+    ]),
+    acts,
+  ]);
+  const ov = el('div', { class: 'modal-overlay ch-view' }, [panel]);
+  ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(ov);
+}
+function valChars(item, h) {
+  const rows = (Array.isArray(item.rows) ? item.rows : []).filter((r) => r && typeof r === 'object');
+  const wrap = el('div', { class: 'chars' });
+  // 상태별 개수 + 필터
+  const counts = { '전체': rows.length };
+  for (const r of rows) { const s = r.status || '검토 중'; counts[s] = (counts[s] || 0) + 1; }
+  const opts = ['전체'].concat(CHAR_STATUS.filter((s) => counts[s]));
+  if (!opts.includes(charFilter)) charFilter = '전체';
+  const bar = el('div', { class: 'ch-filter', role: 'tablist' });
+  const gallery = el('div', { class: 'ch-gallery' });
+  const draw = () => {
+    gallery.textContent = '';
+    for (const b of bar.children) b.classList.toggle('on', b.dataset.s === charFilter);
+    const list = rows.filter((r) => charFilter === '전체' || (r.status || '검토 중') === charFilter)
+      .slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    // 라운드별 묶음(최근 라운드 먼저)
+    const groups = new Map();
+    for (const r of list) { const k = r.round || '기타'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+    if (!list.length) gallery.appendChild(el('div', { class: 'empty' }, h ? '아직 후보가 없어요. 아래 + 후보 추가로 넣어 주세요.' : '해당하는 후보가 없어요.'));
+    for (const [round, rs] of groups) {
+      gallery.appendChild(el('div', { class: 'ch-round' }, [round, el('span', { class: 'ch-round-n' }, rs.length + '안')]));
+      const grid = el('div', { class: 'ch-grid' });
+      for (const r of rs) {
+        const card = el('button', { class: 'ch-card' + ((r.status === '지난 후보' || r.status === '보류') ? ' dim' : ''), type: 'button', 'aria-label': String(r.name || '') + ' 크게 보기' }, [
+          charImg(r, 'ch-thumb'),
+          el('span', { class: 'cal-chip ch-st ' + (CHAR_CLASS[r.status] || 'c6') }, r.status || '검토 중'),
+          el('span', { class: 'ch-name' }, String(r.name || '')),
+          el('span', { class: 'ch-meta' }, [r.by, mdLabel(r.date)].filter(Boolean).join(' · ')),
+          r.desc ? el('span', { class: 'ch-desc' }, String(r.desc)) : null,
+        ]);
+        card.addEventListener('click', (e) => { e.stopPropagation(); openCharView(r, h); });
+        grid.appendChild(card);
+      }
+      gallery.appendChild(grid);
+    }
+  };
+  for (const s of opts) {
+    const b = el('button', { class: 'ch-fbtn', type: 'button', dataset: { s } }, [s, el('span', { class: 'ch-fn' }, String(counts[s] || 0))]);
+    b.addEventListener('click', (e) => { e.stopPropagation(); charFilter = s; draw(); });
+    bar.appendChild(b);
+  }
+  wrap.appendChild(bar);
+  wrap.appendChild(gallery);
+  draw();
+  if (h) {
+    const add = el('button', { class: 'btn btn-ghost st-add', type: 'button' }, '+ 후보 추가');
+    add.addEventListener('click', (e) => { e.stopPropagation(); h.add(); });
+    wrap.appendChild(add);
+  }
+  return wrap;
+}
 /* ---- 업체별 블록 (kind: 'vendors') ---------------------------
    rows: [{ name, desc, status, qty, cost, costNote, period, details:[[k,v]], note }]
    수량·비용·기간을 큰 글씨로 한눈에, 나머지는 아래 작은 줄로 */
@@ -932,6 +1024,7 @@ function valueBlock(item, copy, onQty) {
     case 'alloc': return valAlloc(item, onQty);
     case 'stock': return valStock(item, onQty);
     case 'calendar': return valCalendar(item, onQty);
+    case 'chars': return valChars(item, onQty);
     case 'list': return valList(item);
     case 'timeline': return valTimeline(item);
     case 'text':

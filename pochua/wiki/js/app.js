@@ -454,13 +454,14 @@ function cardFor(it0, secId, channels, secName) {
   const it = (it0 && it0.kind === 'stock') ? Object.assign({}, it0, { _alloc: findAllocRows() }) : it0; // 화면용 사본(저장 안 됨)
   const can = CAN_EDIT && it.id;
   return itemCard(it, copy,
-    (can && it.kind !== 'stock' && it.kind !== 'calendar') ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
+    (can && it.kind !== 'stock' && it.kind !== 'calendar' && it.kind !== 'chars') ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
     can ? (btn) => deleteItem(secId, it.id, btn) : null,
     can ? (btn) => openTagPicker(secId, it.id, btn) : null,
     secName || null,
     (can && it.kind === 'alloc') ? allocQtyHandler(secId, it.id)
       : (can && it.kind === 'stock') ? stockHandler(secId, it.id)
-      : (can && it.kind === 'calendar') ? calHandler(secId, it.id) : null);
+      : (can && it.kind === 'calendar') ? calHandler(secId, it.id)
+      : (can && it.kind === 'chars') ? charsHandler(secId, it.id) : null);
 }
 
 /* ---- 일정 달력: 목록 칸 수정·일정 추가·삭제 → 바로 저장 */
@@ -522,6 +523,106 @@ function focusNewCalRow() {
   if (last) { last.focus(); last.select(); }
 }
 
+/* ---- 캐릭터 후보 보드: 후보 추가·수정·삭제(창에서) → 바로 저장 · 이미지는 작은 썸네일로 줄여 문서에 보관 */
+const CHAR_STATUS_LIST = ['확정', '잠정 확정', '유력', '검토 중', '보류', '지난 후보'];
+function shrinkImage(file, max) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => {
+      const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.naturalWidth * s)); c.height = Math.max(1, Math.round(im.naturalHeight * s));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      let out = c.toDataURL('image/webp', 0.72);
+      if (!/^data:image\/webp/.test(out)) out = c.toDataURL('image/jpeg', 0.75);
+      resolve(out);
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('이미지를 읽지 못했어요')); };
+    im.src = url;
+  });
+}
+function charsHandler(secId, itemId) {
+  const loc = (d) => stockLocate(d, secId, itemId);
+  const hist = (d, note) => { if (!Array.isArray(d.history)) d.history = []; d.history.push({ d: todayStr(), t: '직접 수정', by: '직접 수정', note }); };
+  const commit = (apply, notif, okMsg) => {
+    editPending = true;
+    return commitEdit(WIKI_ID, KEY, { apply, by: '직접 수정', notif })
+      .then(() => { editPending = false; closeModal(); toast(okMsg); loadData(false); })
+      .catch((e) => { editPending = false; toast((e && e.code === 'conflict') ? '다른 곳에서 먼저 바뀌었어요. 새로고침 후 다시 해 주세요.' : ((e && e.message) || '저장하지 못했어요.')); throw e; });
+  };
+  function form(r) {
+    if (editing && editing.type !== 'chars') return;
+    const isNew = !r;
+    r = r || { name: '', by: '', date: todayStr(), round: '', status: '검토 중', desc: '', link: '' };
+    editing = { type: 'chars' };
+    const rounds = [...new Set(((loc(JSON.parse(JSON.stringify(doc))).rows) || []).map((x) => x && x.round).filter(Boolean))];
+    const dl = el('datalist', { id: 'ch-rounds' }, rounds.map((x) => el('option', { value: x })));
+    const c = {
+      name: einput(r.name, { placeholder: '캐릭터 이름(가칭 가능)' }),
+      by: einput(r.by, { placeholder: '제안자 예: 아이카' }),
+      date: einput(r.date, { type: 'date' }),
+      round: einput(r.round, { placeholder: '묶음 예: 12/14 츄아 v2' }),
+      status: el('select', { class: 'edit-select' }, CHAR_STATUS_LIST.map((s) => { const o = el('option', { value: s }, s); if ((r.status || '검토 중') === s) o.selected = true; return o; })),
+      desc: etextarea(r.desc, '설정·특징·의견 (짧게)'),
+      link: einput(r.link, { type: 'url', placeholder: '원본 주소(슬랙 등, 선택)' }),
+    };
+    c.round.setAttribute('list', 'ch-rounds');
+    let img = r.img || '';
+    const prev = el('div', { class: 'ch-edit-prev' });
+    const drawPrev = () => { prev.textContent = ''; if (img) prev.appendChild(el('img', { src: img, alt: '미리보기' })); else prev.appendChild(el('span', {}, '이미지 없음 — 파일을 고르거나 여기에 붙여넣기(Ctrl+V)')); };
+    drawPrev();
+    const file = el('input', { type: 'file', accept: 'image/*', class: 'ch-file' });
+    const takeFile = (f) => { if (!f || !/^image\//.test(f.type)) return; shrinkImage(f, 360).then((u) => { img = u; drawPrev(); }).catch((e) => toast(e.message)); };
+    file.addEventListener('change', () => takeFile(file.files && file.files[0]));
+    const rmImg = el('button', { class: 'btn btn-ghost', type: 'button' }, '이미지 빼기');
+    rmImg.addEventListener('click', () => { img = ''; drawPrev(); });
+    const paste = (e) => { const it = [...((e.clipboardData && e.clipboardData.items) || [])].find((x) => /^image\//.test(x.type)); if (it) { e.preventDefault(); takeFile(it.getAsFile()); } };
+    const save = el('button', { class: 'btn btn-primary', type: 'button' }, isNew ? '추가' : '저장');
+    const kids = [dl, efield('이미지', file), prev, el('div', { class: 'edit-actions' }, [rmImg]),
+      efield('이름', c.name), efield('제안자', c.by), efield('제안일', c.date), efield('묶음(라운드)', c.round), efield('상태', c.status), efield('설명', c.desc), efield('원본 링크', c.link)];
+    const acts = [save];
+    if (!isNew) {
+      const del = el('button', { class: 'btn btn-ghost ch-del', type: 'button' }, '삭제');
+      del.addEventListener('click', () => {
+        if (!confirm('이 후보를 삭제할까요?\n' + (r.name || ''))) return;
+        del.disabled = true;
+        commit((cur) => {
+          const d = JSON.parse(JSON.stringify(cur)); const it = loc(d);
+          const i = it.rows.findIndex((x) => x && x.id === r.id);
+          if (i === -1) { const e = new Error('conflict'); e.code = 'conflict'; throw e; }
+          const [rm] = it.rows.splice(i, 1);
+          pushTrash(d, { type: 'charRow', secId, itemId, index: i, item: rm });
+          hist(d, '캐릭터 후보 · 삭제 ' + (r.name || ''));
+          return d;
+        }, '[직접 수정] 캐릭터 후보 삭제: ' + (r.name || ''), '삭제했어요').catch(() => { del.disabled = false; });
+      });
+      acts.push(del);
+    }
+    kids.push(el('div', { class: 'edit-actions' }, acts));
+    openModal(isNew ? '캐릭터 후보 추가' : '캐릭터 후보 수정', kids);
+    const panel = document.querySelector('#modal-root .modal-panel');
+    if (panel) panel.addEventListener('paste', paste);
+    save.addEventListener('click', () => {
+      const nv = { name: c.name.value.trim(), by: c.by.value.trim(), date: c.date.value.trim(), round: c.round.value.trim(), status: c.status.value, desc: c.desc.value.trim(), link: c.link.value.trim() };
+      if (!nv.name) { toast('이름을 적어 주세요'); c.name.focus(); return; }
+      save.disabled = true;
+      const id = r.id || ('ch' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+      commit((cur) => {
+        const d = JSON.parse(JSON.stringify(cur)); const it = loc(d);
+        let row = it.rows.find((x) => x && x.id === id);
+        if (!row) { if (!isNew) { const e = new Error('conflict'); e.code = 'conflict'; throw e; } row = { id }; it.rows.push(row); }
+        for (const [k, v] of Object.entries(nv)) { if (v) row[k] = v; else delete row[k]; }
+        if (img) row.img = img; else delete row.img;
+        hist(d, '캐릭터 후보 · ' + (isNew ? '추가 ' : '수정 ') + nv.name);
+        return d;
+      }, '[직접 수정] 캐릭터 후보 ' + (isNew ? '추가: ' : '수정: ') + nv.name, isNew ? '후보를 추가했어요' : '저장했어요').catch(() => { save.disabled = false; });
+    });
+    setTimeout(() => (isNew ? c.name : c.desc).focus(), 30);
+  }
+  return { edit: (r) => form(r), add: () => form(null) };
+}
 /* ---- 재고 관리: 칸 수정·줄 추가·줄 삭제 → 바로 저장 (배분표와 같은 큐 사용) */
 function stockQueue(apply, notif, okMsg) {
   allocPendingN++;
@@ -1416,6 +1517,7 @@ function bindGlobal() {
       e.preventDefault();
       $('search').focus();
     } else if (e.key === 'Escape') {
+      if (editing && editing.type === 'chars') { if (!editPending) closeModal(); return; }
       if (editing) { if (!editPending) closeInlineEdit(true); return; } // 인라인 수정 취소 + 포커스 복원
       if (!$('modal-root').hidden) { closeModal(); return; }
       if (composerOpen) { foldComposer(); return; }
