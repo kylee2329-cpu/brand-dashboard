@@ -548,7 +548,39 @@ export function kpiRow(hero, onEditFor) {
 }
 
 /** 확인 필요(asks) — due 오름차순, 지난 날짜(빨강) 위, 날짜 없음 맨 아래. 원본 보존 */
-export function asksBlock(asks, now, onEditFor) {
+export function asksBlock(asks, now, onEditFor, asksDone, onReopenFor) {
+  const outer = el('div', {});
+  outer.appendChild(openAsksBlock(asks, now, onEditFor));
+  const done = Array.isArray(asksDone) ? asksDone : [];
+  if (done.length) {
+    // 확인 완료 묶음 — 기본 접힘, 최근 완료가 위
+    const det = el('details', { class: 'asks-done' });
+    det.appendChild(el('summary', {}, '확인 완료 ' + done.length + '건'));
+    const box = el('div', { class: 'asks' });
+    for (const a of done.slice().reverse()) {
+      const right = el('div', { class: 'ask-right' });
+      if (a.doneAt) right.appendChild(el('span', { class: 'ask-dday muted' }, String(a.doneAt) + ' 완료'));
+      const h = onReopenFor && a.id ? onReopenFor(a.id) : null;
+      if (h) {
+        const b = el('button', { class: 'btn btn-ghost ask-reopen', type: 'button', 'aria-label': '확인 필요로 되돌리기' }, '되돌리기');
+        b.addEventListener('click', () => h(b));
+        right.appendChild(b);
+      }
+      box.appendChild(el('div', { class: 'ask-row is-done' }, [
+        el('div', { class: 'ask-left' }, [
+          el('div', { class: 'ask-t' }, String(a.t || '')),
+          a.who ? el('div', { class: 'ask-who' }, String(a.who)) : null,
+        ]),
+        right,
+      ]));
+    }
+    det.appendChild(box);
+    outer.appendChild(det);
+  }
+  return outer;
+}
+
+function openAsksBlock(asks, now, onEditFor) {
   const src = Array.isArray(asks) ? asks : [];
   const wrap = el('div', { class: 'asks' });
   if (!src.length) {
