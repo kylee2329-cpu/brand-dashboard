@@ -300,6 +300,8 @@ export function copyTextOf(item) {
       return allocToText(item);
     case 'stock':
       return stockToText(item.rows);
+    case 'calendar':
+      return calToText(item.rows);
     case 'list':
       return (Array.isArray(item.rows) ? item.rows : []).join('\n');
     case 'timeline':
@@ -650,6 +652,102 @@ function valStock(item, h) {
   return wrap;
 }
 
+/* ---- 일정 달력 (kind: 'calendar') ------------------------------
+   rows: [{ id, d:'YYYY-MM-DD', end?:'YYYY-MM-DD', t, cat }]
+   월별 달력(기간 일정은 매일 표시) + 날짜순 목록. 편집 모드: 목록에서 바로 수정·추가·삭제 */
+export const CAL_CATS = ['생산·출고', '오픈·행정', '시딩', '콘텐츠', '판매', '마케팅', '기타'];
+const CAL_CLASS = { '생산·출고': 'c1', '오픈·행정': 'c2', '시딩': 'c3', '콘텐츠': 'c4', '판매': 'c5', '마케팅': 'c6', '기타': 'c7' };
+const isoOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+const dParse = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+const dIso = (dt) => dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+function mdLabel(s) { if (!isoOk(s)) return String(s || ''); const d = dParse(s); return (d.getMonth() + 1) + '/' + d.getDate() + '(' + WD[d.getDay()] + ')'; }
+export function calToText(rows) {
+  return (Array.isArray(rows) ? rows : []).map((r) => [r.d, r.end || '', r.cat || '', r.t || ''].join('\t')).join('\n');
+}
+function valCalendar(item, h) {
+  const rows = (Array.isArray(item.rows) ? item.rows : []).filter((r) => r && typeof r === 'object');
+  const sorted = rows.slice().sort((a, b) => String(a.d).localeCompare(String(b.d)) || String(a.end || a.d).localeCompare(String(b.end || b.d)));
+  const wrap = el('div', { class: 'cal' });
+  // 범례
+  const legend = el('div', { class: 'cal-legend' });
+  for (const c of CAL_CATS) if (rows.some((r) => (r.cat || '기타') === c)) legend.appendChild(el('span', { class: 'cal-chip ' + CAL_CLASS[c] }, c));
+  wrap.appendChild(legend);
+  // 날짜별 일정 모음
+  const byDay = new Map();
+  let minD = null, maxD = null;
+  for (const r of sorted) {
+    if (!isoOk(r.d)) continue;
+    const s = dParse(r.d); const e = isoOk(r.end) && r.end >= r.d ? dParse(r.end) : s;
+    if (!minD || s < minD) minD = s; if (!maxD || e > maxD) maxD = e;
+    for (let x = new Date(s); x <= e; x.setDate(x.getDate() + 1)) {
+      const k = dIso(x); if (!byDay.has(k)) byDay.set(k, []);
+      byDay.get(k).push({ r, first: dIso(x) === r.d, last: dIso(x) === dIso(e), multi: e > s });
+    }
+  }
+  const today = dIso(new Date());
+  if (minD) {
+    for (let m = new Date(minD.getFullYear(), minD.getMonth(), 1); m <= maxD; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
+      const box = el('div', { class: 'cal-month' });
+      box.appendChild(el('div', { class: 'cal-mtitle' }, m.getFullYear() + '년 ' + (m.getMonth() + 1) + '월'));
+      const grid = el('div', { class: 'cal-grid' });
+      for (const w of WD) grid.appendChild(el('div', { class: 'cal-wd' + (w === '일' ? ' sun' : w === '토' ? ' sat' : '') }, w));
+      for (let i = 0; i < m.getDay(); i++) grid.appendChild(el('div', { class: 'cal-cell empty' }));
+      const days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+      for (let d = 1; d <= days; d++) {
+        const dt = new Date(m.getFullYear(), m.getMonth(), d); const k = dIso(dt);
+        const evs = byDay.get(k) || [];
+        const cell = el('div', { class: 'cal-cell' + (k === today ? ' today' : '') + (dt.getDay() === 0 ? ' sun' : dt.getDay() === 6 ? ' sat' : '') + (evs.length ? ' has' : '') });
+        cell.appendChild(el('div', { class: 'cal-dn' }, String(d)));
+        for (const ev of evs) {
+          const cls = 'cal-ev ' + (CAL_CLASS[ev.r.cat] || 'c7') + (ev.multi ? ' multi' : '') + (ev.multi && !ev.first ? ' cont' : '');
+          cell.appendChild(el('div', { class: cls, title: (ev.r.end && ev.r.end !== ev.r.d ? mdLabel(ev.r.d) + '~' + mdLabel(ev.r.end) + ' ' : mdLabel(ev.r.d) + ' ') + (ev.r.t || '') }, String(ev.r.t || '')));
+        }
+        grid.appendChild(cell);
+      }
+      box.appendChild(grid);
+      wrap.appendChild(box);
+    }
+  } else wrap.appendChild(el('div', { class: 'empty' }, '날짜가 있는 일정이 없어요.'));
+  // 목록 (편집 모드: 바로 수정)
+  wrap.appendChild(el('div', { class: 'st-sub' }, '일정 목록'));
+  const t = el('table', { class: 'v-table al-table cal-list' });
+  t.appendChild(el('thead', {}, [el('tr', {}, [h ? '' : null, '시작', '끝(기간일 때)', '분류', '내용'].filter((x) => x !== null).map((x) => el('th', {}, x)))]));
+  const tb = el('tbody');
+  for (const r of sorted) {
+    if (!h) {
+      tb.appendChild(el('tr', { class: r.d < today && (r.end || r.d) < today ? 'past' : '' }, [el('td', {}, mdLabel(r.d)), el('td', {}, r.end ? mdLabel(r.end) : ''), el('td', {}, el('span', { class: 'cal-chip ' + (CAL_CLASS[r.cat] || 'c7') }, r.cat || '기타')), el('td', {}, String(r.t || ''))]));
+      continue;
+    }
+    const cell = (key, ctl) => {
+      ctl.classList.add('st-in', 'cal-' + key);
+      ctl.setAttribute('aria-label', '일정 ' + key);
+      ctl.addEventListener('click', (e) => e.stopPropagation());
+      ctl.addEventListener('focus', () => h.focus());
+      const orig = { v: ctl.value };
+      const done = () => { const nv = ctl.value.trim(); if (nv !== String(orig.v).trim()) { const ov = orig.v; orig.v = nv; h.saveRow(r.id, key, String(ov).trim(), nv); } else h.blur(); };
+      if (ctl.tagName === 'SELECT') ctl.addEventListener('change', () => { h.focus(); done(); });
+      else { ctl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ctl.blur(); } }); ctl.addEventListener('blur', done); }
+      if (ctl.tagName === 'SELECT') ctl.addEventListener('blur', () => h.blur());
+      return el('td', {}, ctl);
+    };
+    const inp = (v, attrs) => { const i = el('input', Object.assign({ type: 'text', autocomplete: 'off' }, attrs || {})); i.value = v == null ? '' : String(v); return i; };
+    const sel = el('select', {});
+    for (const c of CAL_CATS) { const o = el('option', { value: c }, c); if ((r.cat || '기타') === c) o.selected = true; sel.appendChild(o); }
+    const del = el('button', { class: 'ebtn dbtn st-del', type: 'button', 'aria-label': '일정 삭제' }, [iconEl('trash')]);
+    del.addEventListener('click', (e) => { e.stopPropagation(); h.delRow(r.id, r, del); });
+    tb.appendChild(el('tr', {}, [el('td', { class: 'st-del-td' }, del), cell('d', inp(r.d, { type: 'date' })), cell('end', inp(r.end, { type: 'date' })), cell('cat', sel), cell('t', inp(r.t, { placeholder: '일정 내용' }))]));
+  }
+  t.appendChild(tb);
+  wrap.appendChild(el('div', { class: 'v-table-wrap al-wrap st-ledger' }, t));
+  if (h) {
+    const add = el('button', { class: 'btn btn-ghost st-add', type: 'button' }, '+ 일정 추가');
+    add.addEventListener('click', (e) => { e.stopPropagation(); h.addRow(add); });
+    wrap.appendChild(add);
+  }
+  return wrap;
+}
+
 /* ---- 업체별 블록 (kind: 'vendors') ---------------------------
    rows: [{ name, desc, status, qty, cost, costNote, period, details:[[k,v]], note }]
    수량·비용·기간을 큰 글씨로 한눈에, 나머지는 아래 작은 줄로 */
@@ -833,6 +931,7 @@ function valueBlock(item, copy, onQty) {
     case 'vendors': return valVendors(item);
     case 'alloc': return valAlloc(item, onQty);
     case 'stock': return valStock(item, onQty);
+    case 'calendar': return valCalendar(item, onQty);
     case 'list': return valList(item);
     case 'timeline': return valTimeline(item);
     case 'text':
