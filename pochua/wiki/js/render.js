@@ -294,6 +294,8 @@ export function copyTextOf(item) {
       const body = rows.map((r) => (Array.isArray(r) ? r : [r]).join('\t'));
       return head.concat(body).join('\n');
     }
+    case 'vendors':
+      return vendorsToText(item.rows);
     case 'list':
       return (Array.isArray(item.rows) ? item.rows : []).join('\n');
     case 'timeline':
@@ -349,6 +351,78 @@ function valLong(item) {
     toggle.textContent = collapsed ? '펼치기' : '접기';
   });
   return el('div', {}, [block, toggle]);
+}
+
+/* ---- 업체별 블록 (kind: 'vendors') ---------------------------
+   rows: [{ name, desc, status, qty, cost, costNote, period, details:[[k,v]], note }]
+   수량·비용·기간을 큰 글씨로 한눈에, 나머지는 아래 작은 줄로 */
+export const VENDOR_KEYS = [
+  ['name', '업체'], ['desc', '내용'], ['status', '상태'], ['qty', '수량'],
+  ['cost', '비용'], ['costNote', '비용 내역'], ['period', '기간'], ['note', '메모'],
+];
+export function vendorsToText(rows) {
+  return (Array.isArray(rows) ? rows : []).map((v) => {
+    const lines = [];
+    for (const [k, ko] of VENDOR_KEYS) {
+      if (k === 'note') continue;
+      if (v && v[k]) lines.push(ko + ': ' + v[k]);
+    }
+    for (const d of (v && Array.isArray(v.details) ? v.details : [])) lines.push(String(d[0]) + ': ' + String(d[1] || ''));
+    if (v && v.note) lines.push('메모: ' + v.note);
+    return lines.join('\n');
+  }).join('\n\n');
+}
+export function vendorsFromText(t) {
+  const blocks = String(t || '').split(/\r?\n\s*\r?\n/).map((b) => b.trim()).filter(Boolean);
+  const byKo = {}; for (const [k, ko] of VENDOR_KEYS) byKo[ko] = k;
+  return blocks.map((b) => {
+    const v = { details: [] };
+    for (const raw of b.split(/\r?\n/)) {
+      const line = raw.trim(); if (!line) continue;
+      const i = line.indexOf(':');
+      if (i === -1) { v.desc = v.desc ? v.desc + ' ' + line : line; continue; }
+      const key = line.slice(0, i).trim(); const val = line.slice(i + 1).trim();
+      if (byKo[key]) v[byKo[key]] = val; else v.details.push([key, val]);
+    }
+    if (!v.details.length) delete v.details;
+    return v;
+  }).filter((v) => v.name);
+}
+const VSTATUS_CLASS = (s) => /확정|완료|승인 완료/.test(s) ? 'good' : /대기|확인|승인 전|보류/.test(s) ? 'warn' : 'muted';
+function valVendors(item) {
+  const rows = Array.isArray(item.rows) ? item.rows : [];
+  const grid = el('div', { class: 'vendors' });
+  for (const v of rows) {
+    if (!v || typeof v !== 'object') continue;
+    const isTotal = /합계|총계/.test(String(v.name || ''));
+    const stat = (lbl, val, sub) => el('div', { class: 'vd-stat' }, [
+      el('div', { class: 'vd-stat-l' }, lbl),
+      el('div', { class: 'vd-stat-v' }, String(val || '—')),
+      sub ? el('div', { class: 'vd-stat-s' }, String(sub)) : null,
+    ]);
+    const block = el('div', { class: 'vd' + (isTotal ? ' vd-total' : '') }, [
+      el('div', { class: 'vd-head' }, [
+        el('div', { class: 'vd-name' }, String(v.name || '')),
+        v.status ? el('span', { class: 'tag ' + VSTATUS_CLASS(String(v.status)) }, String(v.status)) : null,
+      ]),
+      v.desc ? el('div', { class: 'vd-desc' }, String(v.desc)) : null,
+      el('div', { class: 'vd-stats' }, [
+        stat('수량', v.qty),
+        stat('비용', v.cost, v.costNote),
+        stat('기간', v.period),
+      ]),
+    ]);
+    const det = Array.isArray(v.details) ? v.details : [];
+    if (det.length) {
+      const dl = el('div', { class: 'vd-dets' });
+      for (const d of det) dl.appendChild(el('div', { class: 'vd-det' }, [el('span', { class: 'vd-det-k' }, String(d[0] || '')), el('span', { class: 'vd-det-v' }, String(d[1] || ''))]));
+      block.appendChild(dl);
+    }
+    if (v.note) block.appendChild(el('div', { class: 'vd-note' }, String(v.note)));
+    grid.appendChild(block);
+  }
+  if (!grid.childNodes.length) grid.appendChild(el('div', { class: 'empty' }, '업체가 없어요.'));
+  return grid;
 }
 
 function valTable(item) {
@@ -459,6 +533,7 @@ function valueBlock(item, copy) {
     case 'number': return valNumber(item);
     case 'long': return valLong(item);
     case 'table': return valTable(item);
+    case 'vendors': return valVendors(item);
     case 'list': return valList(item);
     case 'timeline': return valTimeline(item);
     case 'text':

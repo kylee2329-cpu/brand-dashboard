@@ -12,10 +12,10 @@
 <meta name="apple-mobile-web-app-title" content="포츄아">
 <meta name="robots" content="noindex, nofollow">
 <title>포츄아 위키</title>
-<link rel="manifest" href="./manifest.json?v=9">
-<link rel="icon" type="image/png" sizes="48x48" href="./favicon.png?v=9">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=9">
-<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=9">
+<link rel="manifest" href="./manifest.json?v=10">
+<link rel="icon" type="image/png" sizes="48x48" href="./favicon.png?v=10">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=10">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=10">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
 <style>
   :root {
@@ -195,6 +195,25 @@
     .tag-opt.on { background: var(--accent); color: #fff; }
     .tag-opt:focus-visible { outline: 2px solid var(--accent); }
     .item-sec { font-size: 11px; font-weight: 600; color: var(--muted-2); }
+    .vendors { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 6px; }
+    .vd { border-radius: 14px; padding: 14px; background: var(--chip); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .vd-total { grid-column: 1 / -1; background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
+    .vd-total .vd-stats { flex-direction: row; gap: 1px; }
+    .vd-total .vd-stat { flex: 1; background: var(--chip); }
+    .vd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .vd-name { font-size: 16px; font-weight: 700; }
+    .vd-desc { font-size: 13.5px; color: var(--muted); }
+    .vd-stats { display: flex; flex-direction: column; gap: 1px; border-radius: 10px; overflow: hidden; }
+    .vd-stat { background: var(--card); padding: 8px 12px; min-width: 0; display: grid; grid-template-columns: 40px 1fr; column-gap: 10px; align-items: baseline; }
+    .vd-stat-l { font-size: 11px; font-weight: 600; color: var(--muted-2); }
+    .vd-stat-v { font-size: 16px; font-weight: 700; word-break: keep-all; overflow-wrap: anywhere; }
+    .vd-stat-s { grid-column: 2; font-size: 12px; color: var(--muted); margin-top: 2px; word-break: keep-all; }
+    .vd-dets { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .vd-det { display: flex; gap: 8px; }
+    .vd-det-k { flex: 0 0 52px; color: var(--muted-2); font-weight: 600; }
+    .vd-det-v { flex: 1; min-width: 0; }
+    .vd-note { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--sep); padding-top: 7px; }
+    @media (max-width: 620px) { .vd-total .vd-stats { flex-direction: column; } }
     .sub-title { font-size: 15px; font-weight: 700; color: var(--muted); margin: 8px 4px 10px; }
   .kpi { position: relative; }
   .kpi .ebtn { position: absolute; top: 4px; right: 4px; margin: 0; }
