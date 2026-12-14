@@ -6,7 +6,10 @@
 
 import { getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId, commitEdit } from './store.js';
 import { newKey, looksLikeKey } from './crypto.js';
-import { el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock } from './render.js';
+import {
+  el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock,
+  svgIcon, collectChannels, APP_ICON,
+} from './render.js';
 
 /* ---- URL / 모드 / 자격 복원 --------------------------------
    · private 모드: 명시 URL 자격으로 본문 복호·스키마 확인 성공 후에만
@@ -310,27 +313,47 @@ function fmtTime(s) {
   return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/* 툴바 채널 버튼 — 주소가 있으면 새 창 열기, 없으면 안내(toast) 버튼 */
+const QL_MISSING = {
+  blog: '네이버 블로그 주소가 아직 등록되지 않았어요',
+  youtube: '유튜브 채널 주소가 아직 등록되지 않았어요',
+};
+function qlNode(ch) {
+  if (ch.href) {
+    return el('a', {
+      class: 'ql', href: ch.href, target: '_blank', rel: 'noopener noreferrer',
+      title: ch.action,
+    }, [svgIcon(ch.shapes), ch.label]);
+  }
+  const btn = el('button', {
+    class: 'ql ql-off', type: 'button',
+    title: QL_MISSING[ch.key] || (ch.label + ' 주소가 아직 등록되지 않았어요'),
+    'aria-label': ch.label + ' — 주소 미등록',
+  }, [svgIcon(ch.shapes), ch.label]);
+  btn.addEventListener('click', () => toast(QL_MISSING[ch.key] || (ch.label + ' 주소가 아직 등록되지 않았어요')));
+  return btn;
+}
+
 function paintQuickLinks() {
   const box = $('quick-links');
   box.textContent = '';
   // 정적: 물량·단가 앱 (상대경로) — 툴바용 짧은 라벨 + 전체 설명은 title
   box.appendChild(el('a', {
     class: 'ql', href: '../', rel: 'noopener noreferrer', title: '물량·단가 앱',
-  }, '단가'));
-  // 문서에서: 슬랙 / 노션 등 link 항목
-  const want = [
-    { ids: ['slack'], match: /슬랙|slack/i, text: '슬랙', title: '슬랙 #포츄아' },
-    { ids: ['notion'], match: /노션|notion/i, text: '노션', title: '노션 S 보드' },
-  ];
-  const allItems = [];
-  for (const sec of (Array.isArray(doc.sections) ? doc.sections : [])) {
-    for (const it of (Array.isArray(sec.items) ? sec.items : [])) allItems.push(it);
+  }, [svgIcon(APP_ICON), '단가']));
+
+  // 문서에서 인식한 공식 채널 (주소 없으면 기본값/안내)
+  const channels = collectChannels(doc);
+  const find = (k) => channels.find((c) => c.key === k) || null;
+
+  // 공식 채널: 인스타 · 스레드 · 블로그
+  for (const ch of [find('instagram'), find('threads'), find('blog')]) {
+    if (ch) box.appendChild(qlNode(ch));
   }
-  for (const w of want) {
-    const found = allItems.find((it) =>
-      it.url && (w.ids.includes(it.id) || (it.label && w.match.test(it.label))));
-    const href = found && safeUrl(found.url);
-    if (href) box.appendChild(el('a', { class: 'ql', href, target: '_blank', rel: 'noopener noreferrer', title: w.title || w.text }, w.text));
+  // 협업·판매: 슬랙 · 노션 · 스마트스토어 (문서에 주소가 있을 때만)
+  for (const k of ['slack', 'notion', 'smartstore']) {
+    const ch = find(k);
+    if (ch && ch.href) box.appendChild(qlNode(ch));
   }
 }
 
@@ -403,8 +426,9 @@ function paintMain() {
   main.appendChild(sectionTitle(sec.title || sec.id));
   const grid = el('div', { class: 'ios-group' });
   const items = Array.isArray(sec.items) ? sec.items : [];
+  const channels = collectChannels(doc);
   if (!items.length) grid.appendChild(el('div', { class: 'empty' }, '항목이 없어요.'));
-  for (const it of items) grid.appendChild(itemCard(it, copy, (CAN_EDIT && it.id) ? (btn) => openItemEditor(sec.id, it.id, btn) : null));
+  for (const it of items) grid.appendChild(itemCard(it, copy, (CAN_EDIT && it.id) ? (btn) => openItemEditor(sec.id, it.id, btn) : null, channels, missingChannel));
   main.appendChild(grid);
 }
 
@@ -424,10 +448,16 @@ function searchResults(q) {
   const wrap = el('div', {});
   wrap.appendChild(sectionTitle('검색 결과 ' + hits.length + '건'));
   const grid = el('div', { class: 'ios-group' });
+  const channels = collectChannels(doc);
   if (!hits.length) grid.appendChild(el('div', { class: 'empty' }, '찾는 내용이 없어요.'));
-  for (const h of hits) grid.appendChild(itemCard(h.it, copy, (CAN_EDIT && h.it.id) ? (btn) => openItemEditor(h.secId, h.it.id, btn) : null));
+  for (const h of hits) grid.appendChild(itemCard(h.it, copy, (CAN_EDIT && h.it.id) ? (btn) => openItemEditor(h.secId, h.it.id, btn) : null, channels, missingChannel));
   wrap.appendChild(grid);
   return wrap;
+}
+
+/** 채널 주소가 아직 없을 때 카드에서 누르면 안내만 (링크 이동 없음) */
+function missingChannel(msg) {
+  toast(msg || '주소가 아직 등록되지 않았어요');
 }
 
 /* ---- 검색 입력 ------------------------------------------- */

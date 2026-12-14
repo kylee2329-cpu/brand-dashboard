@@ -3,6 +3,8 @@
    · 문서 데이터는 절대 innerHTML 로 넣지 않는다(textContent / createElement 만)
    · 링크는 http/https 만 허용(safeUrl)
    · 7종 kind: text · link · number · long · table · list · timeline
+   · 공식 채널(인스타·스레드·블로그·유튜브·스마트스토어·슬랙·노션)은
+     인라인 SVG 아이콘 + 바로 열기 버튼으로 노출 (CSP: 외부 이미지 없음)
    =========================================================== */
 
 /** 가벼운 DOM 빌더 — 문자열 자식은 textContent 로만 들어간다 */
@@ -37,6 +39,233 @@ export function safeUrl(u) {
   } catch {
     return null;
   }
+}
+
+/* ===========================================================
+   인라인 SVG 아이콘 — createElementNS 만 사용(인라인 스크립트·외부 이미지 없음)
+   도형은 [tag, attrs] 목록. 기본은 stroke(currentColor) 이고, 채움 도형은
+   attrs 에 fill:'currentColor', stroke:'none' 을 준다.
+   =========================================================== */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export function svgIcon(shapes) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const [tag, attrs] of (Array.isArray(shapes) ? shapes : [])) {
+    const n = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+    svg.appendChild(n);
+  }
+  return svg;
+}
+
+/* 아이콘 도형 모음 */
+const ICON = {
+  instagram: [
+    ['rect', { x: '3.4', y: '3.4', width: '17.2', height: '17.2', rx: '5' }],
+    ['circle', { cx: '12', cy: '12', r: '4.1' }],
+    ['circle', { cx: '17.2', cy: '6.8', r: '0.95', fill: 'currentColor', stroke: 'none' }],
+  ],
+  threads: [
+    // @ 모양 — 바깥 고리(오른쪽 열림) + 안쪽 고리와 오른쪽 기둥
+    ['path', { d: 'M12 3.7a8.3 8.3 0 1 0 8.3 8.3' }],
+    ['path', { d: 'M12 7.9a4.1 4.1 0 1 0 4.1 4.1V7.1' }],
+  ],
+  blog: [
+    // 네이버 블로그 — N 자
+    ['path', { d: 'M7 18V6l10 12V6' }],
+  ],
+  youtube: [
+    ['rect', { x: '2.7', y: '5.7', width: '18.6', height: '12.6', rx: '4' }],
+    ['path', { d: 'M10.4 9.3l5 2.7-5 2.7z', fill: 'currentColor', stroke: 'none' }],
+  ],
+  smartstore: [
+    ['path', { d: 'M5.6 8.3h12.8l-1 10.3a2 2 0 0 1-2 1.8H8.6a2 2 0 0 1-2-1.8z' }],
+    ['path', { d: 'M9.2 8.3V6.7a2.8 2.8 0 0 1 5.6 0v1.6' }],
+  ],
+  slack: [
+    // 핀휠 4개 막대
+    ['rect', { x: '9.3', y: '3.5', width: '2.4', height: '7.4', rx: '1.2' }],
+    ['rect', { x: '13.1', y: '9.3', width: '7.4', height: '2.4', rx: '1.2' }],
+    ['rect', { x: '12.3', y: '13.1', width: '2.4', height: '7.4', rx: '1.2' }],
+    ['rect', { x: '3.5', y: '12.3', width: '7.4', height: '2.4', rx: '1.2' }],
+  ],
+  notion: [
+    ['rect', { x: '3.6', y: '3.6', width: '16.8', height: '16.8', rx: '4.2' }],
+    ['path', { d: 'M8.9 16.3V7.7l6.2 8.6V7.7' }],
+  ],
+  link: [
+    ['path', { d: 'M13.6 4.4h6v6' }],
+    ['path', { d: 'M19.6 4.4l-8.4 8.4' }],
+    ['path', { d: 'M17.4 13.7v4.5a2 2 0 0 1-2 2H5.7a2 2 0 0 1-2-2V8.4a2 2 0 0 1 2-2H10' }],
+  ],
+  app: [
+    // 물량·단가 앱 — 프레임 + 막대
+    ['rect', { x: '3.6', y: '3.6', width: '16.8', height: '16.8', rx: '4.2' }],
+    ['path', { d: 'M8.1 15.6v-3.1M12 15.6V8.4M15.9 15.6v-1.9' }],
+  ],
+};
+
+/** 물량·단가 앱(상대경로) 아이콘 */
+export const APP_ICON = ICON.app;
+/** 서비스 판별이 안 되는 링크의 기본 아이콘 */
+export const LINK_ICON = ICON.link;
+
+/* ===========================================================
+   공식 채널 정의 — host / 항목 id / 라벨 로 인식한다.
+   fallback 은 위키 문서에 아직 주소가 없을 때 쓰는 기본값(인스타·스레드).
+   =========================================================== */
+const CHANNEL_DEFS = [
+  {
+    key: 'instagram', label: '인스타', action: '인스타 열기',
+    names: ['인스타그램', '인스타', 'instagram'],
+    host: /(^|\.)instagram\.com$/i,
+    idRe: /(^|_)insta(gram)?($|_)/i,
+    fallback: 'https://www.instagram.com/pochua_official/',
+    shapes: ICON.instagram,
+  },
+  {
+    key: 'threads', label: '스레드', action: '스레드 열기',
+    names: ['스레드', 'threads'],
+    host: /(^|\.)threads\.(com|net)$/i,
+    idRe: /(^|_)threads($|_)/i,
+    fallback: 'https://www.threads.net/@pochua_official',
+    shapes: ICON.threads,
+  },
+  {
+    key: 'blog', label: '블로그', action: '블로그 열기',
+    names: ['네이버 블로그', '블로그', 'blog'],
+    host: /(^|\.)blog\.naver\.com$/i,
+    idRe: /(^|_)(naver_)?blog($|_)/i,
+    fallback: null,
+    shapes: ICON.blog,
+  },
+  {
+    key: 'youtube', label: '유튜브', action: '유튜브 열기',
+    names: ['유튜브', 'youtube', '쇼츠', 'shorts'],
+    host: /(^|\.)(youtube\.com|youtu\.be)$/i,
+    idRe: /(^|_)(youtube|shorts)($|_)/i,
+    fallback: null,
+    shapes: ICON.youtube,
+  },
+  {
+    key: 'smartstore', label: '스마트스토어', action: '스마트스토어 열기',
+    names: ['네이버 스마트스토어', '스마트스토어', 'smartstore'],
+    host: /(^|\.)smartstore\.naver\.com$/i,
+    idRe: /(^|_)(smartstore|store)($|_)/i,
+    fallback: null,
+    shapes: ICON.smartstore,
+  },
+  {
+    key: 'slack', label: '슬랙', action: '슬랙 열기',
+    names: ['슬랙', 'slack'],
+    host: /(^|\.)slack\.com$/i,
+    idRe: /(^|_)slack($|_)/i,
+    fallback: null,
+    shapes: ICON.slack,
+  },
+  {
+    key: 'notion', label: '노션', action: '노션 열기',
+    names: ['노션', 'notion'],
+    host: /(^|\.)notion\.(com|so)$/i,
+    idRe: /(^|_)notion($|_)/i,
+    fallback: null,
+    shapes: ICON.notion,
+  },
+];
+
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const altOf = (def) => def.names.map(escRe).join('|');
+// 라벨에 채널 이름이 들어있는가 (예: '인스타그램', '네이버 블로그')
+const labelRe = (def) => new RegExp('(?:' + altOf(def) + ')', 'i');
+// 줄이 채널 이름으로 시작하는가 (예: '2) Instagram @pochua_official: …', '· 스레드 …')
+const lineRe = (def) => new RegExp('^\\s*(?:[·•\\-*]|\\d+[).])?\\s*(?:' + altOf(def) + ')', 'i');
+
+function hostOf(url) {
+  try { return new URL(String(url)).hostname; } catch { return ''; }
+}
+
+/** 본문 줄 목록 — 라벨·값·목록·타임라인·표(설명 note 는 제외: 해설문) */
+function bodyLines(item) {
+  if (!item || typeof item !== 'object') return [];
+  const out = [];
+  const push = (v) => {
+    if (v == null || v === '') return;
+    for (const l of String(v).split(/\r?\n/)) { if (l.trim()) out.push(l); }
+  };
+  push(item.label);
+  push(item.value);
+  if (Array.isArray(item.columns)) push(item.columns.join(' | '));
+  if (Array.isArray(item.rows)) {
+    for (const r of item.rows) {
+      if (Array.isArray(r)) push(r.join(' | '));
+      else push(r);
+    }
+  }
+  return out;
+}
+
+/** 링크 항목 하나가 어느 채널인지 (host → id → 라벨 순) */
+function channelOfItem(item) {
+  if (!item) return null;
+  const url = safeUrl(item.url);
+  const host = url ? hostOf(url) : '';
+  for (const d of CHANNEL_DEFS) {
+    if (host && d.host.test(host)) return d;
+  }
+  for (const d of CHANNEL_DEFS) {
+    if (url && d.idRe.test(String(item.id || ''))) return d;
+  }
+  for (const d of CHANNEL_DEFS) {
+    if (url && labelRe(d).test(String(item.label || ''))) return d;
+  }
+  return null;
+}
+
+/**
+ * 문서에서 공식 채널 주소를 모은다.
+ * · 문서의 링크 항목(url)을 host/id/라벨로 인식
+ * · 없으면 fallback(인스타·스레드 기본 주소)
+ * · 반환: [{ key, label, action, href|null, shapes }]
+ */
+export function collectChannels(doc) {
+  const items = [];
+  for (const sec of (Array.isArray(doc && doc.sections) ? doc.sections : [])) {
+    for (const it of (Array.isArray(sec.items) ? sec.items : [])) items.push(it);
+  }
+  const out = [];
+  for (const d of CHANNEL_DEFS) {
+    let href = null;
+    for (const it of items) {
+      const u = safeUrl(it && it.url);
+      if (!u) continue;
+      const host = hostOf(u);
+      const hit = (host && d.host.test(host))
+        || d.idRe.test(String(it.id || ''))
+        || labelRe(d).test(String(it.label || ''));
+      if (hit) { href = u; break; }
+    }
+    if (!href && d.fallback) href = safeUrl(d.fallback);
+    out.push({ key: d.key, label: d.label, action: d.action, href, shapes: d.shapes });
+  }
+  return out;
+}
+
+/** 링크 하나에 대한 아이콘(SVG) */
+export function channelIconOf(href, label) {
+  const host = href ? hostOf(href) : '';
+  for (const d of CHANNEL_DEFS) {
+    if (host && d.host.test(host)) return svgIcon(d.shapes);
+    if (!host && label && labelRe(d).test(String(label))) return svgIcon(d.shapes);
+  }
+  return svgIcon(ICON.link);
 }
 
 const TAG_CLASS = { '확정': 'good', '확인필요': 'warn', '미정': 'muted' };
@@ -82,18 +311,22 @@ function valNumber(item) {
 }
 
 function valLink(item) {
-  // 복사는 카드 우상단 아이콘이 담당 — 여기엔 '열기'만
+  // 복사는 카드 우상단 아이콘이 담당 — 여기엔 '열기'만 (서비스 아이콘 + 이름)
   const href = safeUrl(item.url);
   const wrap = el('div', { class: 'v-link' }, [
     el('div', { class: 'v-text' }, String(item.value == null ? '' : item.value)),
   ]);
   if (href) {
+    const def = channelOfItem(item);
+    const label = def ? (def.label + ' 열기') : '열기';
     const open = el('a', {
       class: 'btn btn-open',
       href,
       target: '_blank',
       rel: 'noopener noreferrer',
-    }, '열기');
+      title: href,
+      'aria-label': label + ' (새 창)',
+    }, [def ? svgIcon(def.shapes) : svgIcon(ICON.link), label]);
     wrap.appendChild(el('div', { class: 'v-link-btns' }, [open]));
   }
   return wrap;
@@ -157,16 +390,7 @@ function valTimeline(item) {
   return wrap;
 }
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 function iconEl(name) {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
   const defs = name === 'check'
     ? [['polyline', { points: '20 6 9 17 4 12' }]]
     : name === 'pencil'
@@ -174,14 +398,9 @@ function iconEl(name) {
        ['path', { d: 'M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z' }]]
     : [['rect', { x: '9', y: '9', width: '13', height: '13', rx: '2' }],
        ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }]];
-  for (const [tag, attrs] of defs) {
-    const n = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-    svg.appendChild(n);
-  }
   const wrap = document.createElement('span');
   wrap.className = 'cb-icon';
-  wrap.appendChild(svg);
+  wrap.appendChild(svgIcon(defs));
   return wrap;
 }
 
@@ -226,8 +445,59 @@ function valueBlock(item, copy) {
   }
 }
 
-/** 항목 카드 — 탭/길게 누르면 복사(copy 콜백) · onEdit 있으면 연필 노출(private) */
-export function itemCard(item, copy, onEdit) {
+/**
+ * 카드 본문 아래에 붙는 채널 바로가기 버튼들.
+ * 셀룰 기준 — (a) 카드 라벨이 채널을 가리키는 경우(예: '인스타그램'),
+ * (b) 본문 줄이 채널 이름으로 시작하는 경우(예: '· 스레드 @pochua_official: …').
+ * 해설(메모)만으로는 붙이지 않아 카드가 지저분해지지 않는다.
+ * · 자기 자신의 링크는 제외 · 주소가 없으면 '아직 등록되지 않음' 안내 버튼(블로그만)
+ */
+function channelChips(item, channels, onMissing) {
+  if (!Array.isArray(channels) || !channels.length) return [];
+  const lines = bodyLines(item);
+  if (!lines.length) return [];
+  const own = channelOfItem(item);
+  const ownKey = own ? own.key : '';
+  const isChannelCard = lines.some((l) => CHANNEL_DEFS.some((d) => lineRe(d).test(l)));
+  const out = [];
+  for (const ch of channels) {
+    if (ch.key === ownKey) continue;
+    const def = CHANNEL_DEFS.find((d) => d.key === ch.key);
+    if (!def) continue;
+    const lre = labelRe(def);
+    const sre = lineRe(def);
+    const mentioned = lines.some((l) => sre.test(l))
+      || (isChannelCard && lre.test(String(item.note || '')));
+    if (!mentioned) continue;
+    if (ch.href) {
+      const a = el('a', {
+        class: 'btn btn-open',
+        href: ch.href,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        title: ch.href,
+        'aria-label': ch.action + ' (새 창)',
+      }, [svgIcon(ch.shapes), ch.action]);
+      out.push(a);
+    } else if (ch.key === 'blog') {
+      const b = el('button', {
+        class: 'btn btn-open is-off', type: 'button',
+        title: '네이버 블로그 주소가 아직 등록되지 않았어요',
+        'aria-label': '네이버 블로그 — 주소 미등록',
+      }, [svgIcon(ch.shapes), '블로그']);
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof onMissing === 'function') onMissing('네이버 블로그 주소가 아직 등록되지 않았어요');
+      });
+      out.push(b);
+    }
+  }
+  return out;
+}
+
+/** 항목 카드 — 탭/길게 누르면 복사(copy 콜백) · onEdit 있으면 연필 노출(private)
+    channels: collectChannels(doc) 결과 · onMissing: 주소 미등록 안내(toast) */
+export function itemCard(item, copy, onEdit, channels, onMissing) {
   const isTable = item.kind === 'table';
   const card = el('div', { class: 'ios-row' + (isTable ? ' ios-row--table' : ''), dataset: { kind: item.kind || 'text' } });
 
@@ -241,6 +511,11 @@ export function itemCard(item, copy, onEdit) {
   headKids.push(copyBtn(item, copy));
   card.appendChild(el('div', { class: 'item-head' + (onEdit ? ' has-edit' : '') }, headKids));
   card.appendChild(el('div', { class: 'item-body' }, [valueBlock(item, copy)]));
+
+  // 본문이 언급한 공식 채널 — 아이콘 클릭 한 번에 바로 열기
+  const chips = channelChips(item, channels, onMissing);
+  if (chips.length) card.appendChild(el('div', { class: 'v-link-btns channels' }, chips));
+
   if (item.note) {
     card.appendChild(el('div', { class: 'item-note' }, String(item.note)));
   }
