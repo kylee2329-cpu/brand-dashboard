@@ -532,15 +532,38 @@ function valStock(item, h) {
     t.appendChild(el('thead', {}, [el('tr', {}, ['배분 항목', '배정', '출고', '남은 수량'].map((x) => el('th', {}, x)))]));
     const tb = el('tbody');
     const groups = [];
-    for (const a of alloc) { const g = String(a[0] || '기타'); let G = groups.find((x) => x.name === g); if (!G) { G = { name: g, rows: [] }; groups.push(G); } G.rows.push(a); }
+    alloc.forEach((a, ai) => { const g = String(a[0] || '기타'); let G = groups.find((x) => x.name === g); if (!G) { G = { name: g, rows: [] }; groups.push(G); } G.rows.push({ a, ai }); });
+    const ah = h && h.alloc; // 배분 항목 편집(이름·배정 수량·추가·삭제)
+    const aInput = (val, cls, label, onDone) => {
+      const i = el('input', { type: 'text', class: 'st-in ' + cls, autocomplete: 'off', 'aria-label': label });
+      i.value = val;
+      const orig = val;
+      i.addEventListener('click', (e) => e.stopPropagation());
+      i.addEventListener('focus', () => h.focus());
+      i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); i.blur(); } if (e.key === 'Escape') { i.value = orig; i.blur(); } });
+      i.addEventListener('blur', () => { const v = i.value.trim(); if (v !== orig) onDone(v); else h.blur(); });
+      return i;
+    };
     let tA = 0, tO = 0;
     for (const G of groups) {
       tb.appendChild(el('tr', { class: 'al-group' }, [el('td', { colspan: '4' }, G.name)]));
       let gA = 0, gO = 0;
-      for (const a of G.rows) {
+      for (const { a, ai } of G.rows) {
         const n = String(a[1] || '').trim(); const q = toNum(a[2]); const o = outBy.get(n) || 0; const left = q - o;
         gA += q; gO += o;
-        tb.appendChild(el('tr', {}, [el('td', {}, n), el('td', { class: 'num' }, fmt(q)), el('td', { class: 'num' }, o ? fmt(o) : '-'), el('td', { class: 'num st-now' + (left < 0 ? ' neg' : '') }, fmt(left))]));
+        let nameCell, qtyCell;
+        if (ah) {
+          const del = el('button', { class: 'ebtn dbtn st-del', type: 'button', 'aria-label': n + ' 배분 항목 삭제' }, [iconEl('trash')]);
+          del.addEventListener('click', (e) => { e.stopPropagation(); ah.del(ai, n, o, del); });
+          nameCell = el('td', {}, el('div', { class: 'st-aname' }, [del, aInput(n, 'st-aname-in', '배분 항목 이름', (v) => { if (!v) { h.blur(); return; } ah.rename(ai, n, v); })]));
+          qtyCell = el('td', { class: 'num' }, aInput(fmt(q), 'st-qty', n + ' 배정 수량', (v) => ah.setQty(ai, n, q, toNum(v))));
+        } else { nameCell = el('td', {}, n); qtyCell = el('td', { class: 'num' }, fmt(q)); }
+        tb.appendChild(el('tr', {}, [nameCell, qtyCell, el('td', { class: 'num' }, o ? fmt(o) : '-'), el('td', { class: 'num st-now' + (left < 0 ? ' neg' : '') }, fmt(left))]));
+      }
+      if (ah) {
+        const add = el('button', { class: 'btn btn-ghost st-add-alloc', type: 'button' }, '+ ' + G.name + ' 항목 추가');
+        add.addEventListener('click', (e) => { e.stopPropagation(); ah.add(G.name, add); });
+        tb.appendChild(el('tr', { class: 'st-add-row' }, [el('td', { colspan: '4' }, add)]));
       }
       tb.appendChild(el('tr', { class: 'al-subtotal' }, [el('td', {}, G.name + ' 소계'), el('td', { class: 'num' }, fmt(gA)), el('td', { class: 'num' }, gO ? fmt(gO) : '-'), el('td', { class: 'num' }, fmt(gA - gO))]));
       tA += gA; tO += gO;
