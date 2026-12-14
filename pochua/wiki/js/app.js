@@ -8,7 +8,7 @@ import { getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId
 import { newKey, looksLikeKey } from './crypto.js';
 import {
   el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock,
-  svgIcon, collectChannels, APP_ICON,
+  svgIcon, collectChannels, APP_ICON, vendorsToText, vendorsFromText,
 } from './render.js';
 
 /* ---- URL / 모드 / 자격 복원 --------------------------------
@@ -519,7 +519,7 @@ function searchResults(q) {
   const hits = [];
   for (const sec of (Array.isArray(doc.sections) ? doc.sections : [])) {
     for (const it of (Array.isArray(sec.items) ? sec.items : [])) {
-      const hay = [it.label, it.value, it.note].filter(Boolean).join(' ').toLowerCase();
+      const hay = [it.label, it.value, it.note, it.kind === 'vendors' ? vendorsToText(it.rows) : ''].filter(Boolean).join(' ').toLowerCase();
       if (hay.indexOf(needle) !== -1) hits.push({ it, secId: sec.id });
     }
   }
@@ -887,6 +887,10 @@ function openItemEditor(secId, itemId, pencilBtn) {
     add('rows', etextarea(listFmt(item.rows), '한 줄에 하나씩'), '목록 (한 줄에 하나)', (s) => listParse(s));
   } else if (kind === 'timeline') {
     add('rows', etextarea(tlFmt(item.rows), '날짜 | 내용'), '일정 (날짜 | 내용, 한 줄에 하나)', (s) => tlParse(s));
+  } else if (kind === 'vendors') {
+    const ta = etextarea(vendorsToText(item.rows), '업체: …\n수량: …\n비용: …\n기간: …');
+    ta.rows = 18;
+    add('rows', ta, '업체 블록 (업체마다 빈 줄로 구분 · "업체/내용/상태/수량/비용/비용 내역/기간/메모: 값", 그 밖의 "이름: 값"은 세부 줄)', (s) => vendorsFromText(s));
   } else if (kind === 'table') {
     add('rows', etextarea(tableFmt(item.columns, item.rows), '열1 | 열2\n값 | 값'), '표 (첫 줄=머리글, 셀은 | 로 구분)', (s) => s);
     oldParsed.columns = normField('columns', item.columns);
@@ -920,6 +924,7 @@ function openItemEditor(secId, itemId, pencilBtn) {
       } else {
         const v = parseOf[k](ctl[k].value); nv[k] = v; changed.push(k);
         if (k === 'rows' && kind === 'list') parts.push('목록 ' + v.join(' / '));
+        else if (k === 'rows' && kind === 'vendors') parts.push('업체 블록 ' + v.map((r) => r.name).join(' / '));
         else if (k === 'rows' && kind === 'timeline') parts.push('일정 ' + v.map((r) => r.join(' ')).join(' / '));
         else if (k === 'tag') parts.push('배지 ' + (v || '없음'));
         else if (k === 'note') parts.push('메모 ' + (v || '없음'));
