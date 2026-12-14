@@ -447,11 +447,91 @@ function paintMain() {
 function cardFor(it, secId, channels, secName) {
   const can = CAN_EDIT && it.id;
   return itemCard(it, copy,
-    can ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
+    (can && it.kind !== 'stock') ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
     can ? (btn) => deleteItem(secId, it.id, btn) : null,
     can ? (btn) => openTagPicker(secId, it.id, btn) : null,
     secName || null,
-    (can && it.kind === 'alloc') ? allocQtyHandler(secId, it.id) : null);
+    (can && it.kind === 'alloc') ? allocQtyHandler(secId, it.id)
+      : (can && it.kind === 'stock') ? stockHandler(secId, it.id) : null);
+}
+
+/* ---- 재고 관리: 칸 수정·줄 추가·줄 삭제 → 바로 저장 (배분표와 같은 큐 사용) */
+function stockQueue(apply, notif, okMsg) {
+  allocPendingN++;
+  if (!editing) editing = { type: 'alloc' };
+  allocQueue = allocQueue.then(() => commitEdit(WIKI_ID, KEY, { apply, by: '직접 수정', notif })
+    .then(() => { if (okMsg) toast(okMsg); })
+    .catch((e) => toast((e && e.code === 'conflict') ? '다른 곳에서 먼저 바뀐어요. 새로고침 후 다시 해 주세요.' : ((e && e.message) || '저장하지 못했어요.')))
+    .finally(() => { allocPendingN--; allocSettle(); }));
+}
+function stockLocate(d, secId, itemId) {
+  const s = (d.sections || []).find((x) => x.id === secId);
+  const it = s && (s.items || []).find((x) => x.id === itemId);
+  if (!it) { const e = new Error('재고 표를 찾지 못했어요.'); e.code = 'conflict'; throw e; }
+  if (!Array.isArray(it.rows)) it.rows = [];
+  return it;
+}
+const STOCK_KEY_KO = { d: '날짜', type: '구분', name: '품목', qty: '수량', who: '거래처', memo: '메모' };
+function stockHandler(secId, itemId) {
+  const norm = (k, v) => k === 'qty' ? String(Number(String(v == null ? '' : v).replace(/[^0-9.-]/g, '')) || 0) : String(v == null ? '' : v).trim();
+  return {
+    focus() { allocFocus = true; if (!editing) editing = { type: 'alloc' }; },
+    blur() { allocFocus = false; setTimeout(allocSettle, 0); },
+    saveRow(id, key, ov, nv) {
+      allocFocus = false;
+      const apply = (cur) => {
+        const d = JSON.parse(JSON.stringify(cur));
+        const it = stockLocate(d, secId, itemId);
+        const row = it.rows.find((r) => r && r.id === id);
+        if (!row || norm(key, row[key]) !== norm(key, ov)) { const e = new Error('conflict'); e.code = 'conflict'; throw e; }
+        if (nv === '' && key !== 'qty') delete row[key]; else row[key] = nv;
+        if (!Array.isArray(d.history)) d.history = [];
+        d.history.push({ d: todayStr(), t: '직접 수정', by: '직접 수정', note: '재고 관리 · ' + (row.name || '') + ' ' + (STOCK_KEY_KO[key] || key) });
+        return d;
+      };
+      stockQueue(apply, `[직접 수정] 재고 관리 · ${STOCK_KEY_KO[key] || key} ${ov} → ${nv}`, '저장했어요');
+    },
+    addRow(btn) {
+      if (btn) btn.disabled = true;
+      const nid = 'st' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const apply = (cur) => {
+        const d = JSON.parse(JSON.stringify(cur));
+        const it = stockLocate(d, secId, itemId);
+        const last = it.rows[it.rows.length - 1];
+        it.rows.push({ id: nid, d: todayStr(), type: '입고', name: (last && last.name) || '포츄아 러브 츄 립에센스', qty: '0' });
+        if (!Array.isArray(d.history)) d.history = [];
+        d.history.push({ d: todayStr(), t: '직접 수정', by: '직접 수정', note: '재고 관리 · 줄 추가' });
+        return d;
+      };
+      stockFocusId = nid;
+      stockQueue(apply, '[직접 수정] 재고 관리 · 줄 추가', '줄을 추가했어요 — 수량을 입력하세요');
+    },
+    delRow(id, row, btn) {
+      const label = [row.d, row.type, row.name, row.qty].filter(Boolean).join(' ');
+      if (!confirm('이 줄을 삭제할까요?\n' + label)) return;
+      if (btn) btn.disabled = true;
+      const apply = (cur) => {
+        const d = JSON.parse(JSON.stringify(cur));
+        const it = stockLocate(d, secId, itemId);
+        const i = it.rows.findIndex((r) => r && r.id === id);
+        if (i === -1) { const e = new Error('conflict'); e.code = 'conflict'; throw e; }
+        const [rm] = it.rows.splice(i, 1);
+        pushTrash(d, { type: 'stockRow', secId, itemId, index: i, item: rm });
+        if (!Array.isArray(d.history)) d.history = [];
+        d.history.push({ d: todayStr(), t: '삭제', by: '직접 수정', note: '재고 관리 · ' + label });
+        return d;
+      };
+      stockQueue(apply, `[직접 수정] 재고 관리 · 줄 삭제: ${label}`, '삭제했어요');
+    },
+  };
+}
+let stockFocusId = null;
+function focusNewStockRow() {
+  if (!stockFocusId) return;
+  const ins = document.querySelectorAll('.stock .st-qty');
+  const last = ins[ins.length - 1];
+  stockFocusId = null;
+  if (last) { last.focus(); }
 }
 
 /* ---- 물량 배분표: 수량 칸 바로 수정 → 자동 저장 ----------------
@@ -461,7 +541,10 @@ let allocFocus = false;
 let allocQueue = Promise.resolve();
 let allocPendingN = 0;
 function allocSettle() {
-  if (!allocFocus && allocPendingN === 0 && editing && editing.type === 'alloc') { editing = null; loadData(false); }
+  if (!allocFocus && allocPendingN === 0 && editing && editing.type === 'alloc') {
+    editing = null;
+    loadData(false).then(() => focusNewStockRow());
+  }
 }
 function allocQtyHandler(secId, itemId) {
   return {
