@@ -350,8 +350,8 @@ function paintQuickLinks() {
   for (const ch of [find('instagram'), find('threads'), find('blog')]) {
     if (ch) box.appendChild(qlNode(ch));
   }
-  // 협업·판매: 슬랙 · 노션 · 스마트스토어 (문서에 주소가 있을 때만)
-  for (const k of ['slack', 'notion', 'smartstore']) {
+  // 협업·판매: 슬랙 · 스마트스토어 (문서에 주소가 있을 때만) — 노션은 툴바에서 제외(대표님 지시 12/14)
+  for (const k of ['slack', 'smartstore']) {
     const ch = find(k);
     if (ch && ch.href) box.appendChild(qlNode(ch));
   }
@@ -413,7 +413,8 @@ function paintMain() {
   }
   if (activeView === '__asks') {
     main.appendChild(sectionTitle('확인 필요'));
-    main.appendChild(asksBlock(doc.asks, Date.now(), CAN_EDIT ? ((id) => (btn) => openAskEditor(id, btn)) : null));
+    main.appendChild(asksBlock(doc.asks, Date.now(), CAN_EDIT ? ((id) => (btn) => openAskEditor(id, btn)) : null,
+      doc.asksDone, CAN_EDIT ? ((id) => (btn) => reopenAsk(id, btn)) : null));
     return;
   }
   if (activeView === '__history') {
@@ -754,7 +755,7 @@ function mountInlineForm(mode, anchorRow, pencilBtn, title, fields, onSave) {
   if (first) first.focus();
 }
 
-function runInlineCommit({ locate, oldParsed, nv, changed, sectionName, itemName, notifSummary, save, cancel, errBox }) {
+function runInlineCommit({ locate, oldParsed, nv, changed, sectionName, itemName, notifSummary, save, cancel, errBox, post, histT, okMsg }) {
   const by = '직접 수정';
   const notif = `[직접 수정] ${sectionName} · ${itemName}: ${notifSummary}`; // 봉투 안에 실제 값 전체
   const histNote = `${sectionName} · ${itemName}`; // 값 없음 — 공유 스냅샷 누출 방지(history 는 stripSensitive 대상 아님)
@@ -766,8 +767,9 @@ function runInlineCommit({ locate, oldParsed, nv, changed, sectionName, itemName
       if (!sameVal(normField(k, target[k]), oldParsed[k])) { const e = new Error('다른 곳에서 먼저 바뀐 필드'); e.code = 'conflict'; throw e; }
       setField(target, k, nv[k]);
     }
+    if (post) post(d, target);
     if (!Array.isArray(d.history)) d.history = [];
-    d.history.push({ d: todayStr(), t: '직접 수정', by, note: histNote });
+    d.history.push({ d: todayStr(), t: histT || '직접 수정', by, note: histNote });
     return d;
   };
   editPending = true;
@@ -776,7 +778,7 @@ function runInlineCommit({ locate, oldParsed, nv, changed, sectionName, itemName
     editPending = false;
     if (editEl && editEl.parentNode) editEl.parentNode.removeChild(editEl);
     editEl = null; for (const n of editHidden) { if (n) n.hidden = false; } editHidden = []; editing = null; editReturnFocus = null;
-    toast(r && r.idempotent ? '이미 반영돼 있어요' : '저장했어요');
+    toast(r && r.idempotent ? '이미 반영돼 있어요' : (okMsg || '저장했어요'));
     loadData(false);
   }).catch((e) => {
     editPending = false;
@@ -900,6 +902,9 @@ function openAskEditor(askId, pencilBtn) {
     who: einput(ask.who, { placeholder: '담당(선택)' }),
   };
   const fields = [efield('내용', ctl.t), efield('기한' + (ask.due && !isoDue ? ' (현재: ' + ask.due + ')' : ''), ctl.due), efield('담당', ctl.who)];
+  // 확인 완료 체크 → 저장 시 확인 필요 목록에서 빠지고 '확인 완료' 묶음으로 이동
+  const doneBox = el('input', { type: 'checkbox', class: 'edit-check' });
+  fields.push(el('label', { class: 'edit-done' }, [doneBox, el('span', {}, '확인 완료 — 저장하면 확인 필요 목록에서 빠져요')]));
   const oldParsed = { t: normField('t', ask.t), due: normField('due', ask.due), who: normField('who', ask.who) };
   const rawInit = { t: ctl.t.value, due: ctl.due.value, who: ctl.who.value }; // due rawInit 는 isoDue(비ISO 원본은 '' ) → 안 건드리면 원본 유지
   const anchor = pencilBtn && pencilBtn.closest('.ask-row');
@@ -907,12 +912,71 @@ function openAskEditor(askId, pencilBtn) {
   mountInlineForm('row', anchor, pencilBtn, '확인 필요 수정', fields, (save, cancel, errBox) => {
     errBox.textContent = '';
     const touched = Object.keys(ctl).filter((k) => ctl[k].value !== rawInit[k]);
-    if (!touched.length) { toast('변경 내용이 없어요'); closeInlineEdit(true); return; }
+    const markDone = doneBox.checked;
+    if (!touched.length && !markDone) { toast('변경 내용이 없어요'); closeInlineEdit(true); return; }
     const nv = {}; const parts = [];
     for (const k of touched) { nv[k] = ctl[k].value.trim(); parts.push((k === 't' ? '내용 ' : k === 'due' ? '기한 ' : '담당 ') + (nv[k] || '없음')); }
     const changed = touched.filter((k) => !sameVal(oldParsed[k], nv[k]));
-    if (!changed.length) { toast('변경 내용이 없어요'); closeInlineEdit(true); return; }
-    runInlineCommit({ locate, oldParsed, nv, changed, sectionName: '확인 필요', itemName: ask.t || askId, notifSummary: parts.join('; '), save, cancel, errBox });
+    if (!changed.length && !markDone) { toast('변경 내용이 없어요'); closeInlineEdit(true); return; }
+    if (markDone) parts.push('확인 완료');
+    const itemName = (changed.includes('t') ? nv.t : ask.t) || askId;
+    runInlineCommit({
+      locate, oldParsed, nv, changed, sectionName: '확인 필요', itemName, notifSummary: parts.join('; '), save, cancel, errBox,
+      post: markDone ? (d, target) => moveAskToDone(d, target) : null,
+      histT: markDone ? '확인 완료' : null,
+      okMsg: markDone ? '확인 완료 — 목록에서 뺐어요' : null,
+    });
+  });
+}
+
+/* ---- 확인 완료 이동 / 되돌리기 ---------------------------- */
+// 핵심 지표 중 '확인' 개수 KPI 가 기존 목록 수와 같을 때만 새 개수로 맞춘다(수동 값은 건드리지 않음)
+function syncAskKpi(d, before) {
+  const hero = d.brand && Array.isArray(d.brand.hero) ? d.brand.hero : [];
+  const after = (Array.isArray(d.asks) ? d.asks : []).length;
+  for (const h of hero) {
+    if (h && /확인/.test(String(h.label || '')) && String(h.value).trim() === String(before)) h.value = String(after);
+  }
+}
+function moveAskToDone(d, target) {
+  const arr = Array.isArray(d.asks) ? d.asks : [];
+  const before = arr.length;
+  const i = arr.indexOf(target);
+  if (i === -1) { const e = new Error('대상이 바뀜어요.'); e.code = 'conflict'; throw e; }
+  arr.splice(i, 1);
+  if (!Array.isArray(d.asksDone)) d.asksDone = [];
+  d.asksDone.push(Object.assign({}, target, { doneAt: todayStr() }));
+  syncAskKpi(d, before);
+}
+function reopenAsk(askId, btn) {
+  if (!CAN_EDIT || !doc || editing) return;
+  const done = (doc.asksDone || []).find((a) => a.id === askId);
+  if (!done) { toast('항목을 찾지 못했어요'); return; }
+  if (!confirm('"' + (done.t || askId) + '" 항목을 확인 필요 목록으로 되돌릴까요?')) return;
+  editing = { type: 'reopen', askId };
+  editPending = true; if (btn) btn.disabled = true;
+  const by = '직접 수정';
+  const histNote = '확인 필요 · ' + (done.t || askId);
+  const apply = (curDoc) => {
+    const d = JSON.parse(JSON.stringify(curDoc));
+    const list = Array.isArray(d.asksDone) ? d.asksDone : [];
+    const i = list.findIndex((a) => a.id === askId);
+    if (i === -1) { const e = new Error('대상이 바뀜어요.'); e.code = 'conflict'; throw e; }
+    const [a] = list.splice(i, 1);
+    delete a.doneAt;
+    if (!Array.isArray(d.asks)) d.asks = [];
+    const before = d.asks.length;
+    d.asks.push(a);
+    syncAskKpi(d, before);
+    if (!Array.isArray(d.history)) d.history = [];
+    d.history.push({ d: todayStr(), t: '확인 되돌림', by, note: histNote });
+    return d;
+  };
+  commitEdit(WIKI_ID, KEY, { apply, by, notif: `[직접 수정] ${histNote}: 확인 되돌림` }).then(() => {
+    editPending = false; editing = null; toast('확인 필요로 되돌렸어요'); loadData(false);
+  }).catch((e) => {
+    editPending = false; editing = null; if (btn) btn.disabled = false;
+    toast((e && e.code === 'conflict') ? '다른 곳에서 먼저 바뀐어요. 새로고침해 주세요.' : ((e && e.message) || '저장하지 못했어요.'));
   });
 }
 

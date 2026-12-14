@@ -12,10 +12,10 @@
 <meta name="apple-mobile-web-app-title" content="포츄아">
 <meta name="robots" content="noindex, nofollow">
 <title>포츄아 위키</title>
-<link rel="manifest" href="./manifest.json?v=7">
-<link rel="icon" type="image/png" sizes="48x48" href="./favicon.png?v=7">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=7">
-<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=7">
+<link rel="manifest" href="./manifest.json?v=8">
+<link rel="icon" type="image/png" sizes="48x48" href="./favicon.png?v=8">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=8">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=8">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
 <style>
   :root {
@@ -253,6 +253,12 @@
   .hist-t { font-weight: 500; margin-top: 4px; font-size: 16px; }
   .hist-note { font-size: 14px; color: var(--muted-2); margin-top: 3px; }
   .asks .empty, .history .empty { box-shadow: none; }
+    .asks-done { margin: -8px 0 20px; }
+    .asks-done > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--muted); padding: 6px 4px 10px; }
+    .ask-row.is-done .ask-t { color: var(--muted); text-decoration: line-through; }
+    .ask-reopen { font-size: 13px; padding: 5px 11px; min-height: 0; }
+    .edit-done { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; cursor: pointer; padding: 4px 0; }
+    .edit-done input { width: 18px; height: 18px; accent-color: var(--accent); }
 
   footer { margin-top: 24px; }
   .foot-meta { font-size: 12.5px; color: var(--muted); text-align: center; }
