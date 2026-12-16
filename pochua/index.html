@@ -310,13 +310,13 @@
     </div>
     <div class="kpi good">
       <div class="lbl">예상 총 매출 (세별도)</div>
-      <div class="val" id="kpi-rev">817만 원</div>
-      <div class="hint" id="kpi-rev-hint">세포함 899만 원</div>
+      <div class="val" id="kpi-rev">898만 원</div>
+      <div class="hint" id="kpi-rev-hint">세포함 988만 원</div>
     </div>
     <div class="kpi" id="kpi-profit-card">
       <div class="lbl">예상 순이익 (전체원가 차감)</div>
-      <div class="val" id="kpi-profit">+67만 원</div>
-      <div class="hint" id="kpi-profit-hint">초도 5,000개 원가 750만 원</div>
+      <div class="val" id="kpi-profit">-6만 원</div>
+      <div class="hint" id="kpi-profit-hint">초도 5,000개 원가 900만 원</div>
     </div>
   </div>
 
@@ -349,7 +349,7 @@
             <div class="input-wrap"><input type="number" id="in-fee-ss" step="0.5"><span class="unit">%</span></div>
           </div>
           <div class="field">
-            <label>자사몰 결제수수료율</label>
+            <label>자사몰 수수료율 (0% · 미적용)</label>
             <div class="input-wrap"><input type="number" id="in-fee-own" step="0.5"><span class="unit">%</span></div>
           </div>
           <div class="field">
@@ -370,7 +370,7 @@
           </div>
         </div>
         <div class="alloc-note" style="margin-top:12px;">
-          12/3 확정 기준 적용 완료 (전용 키 복호화)
+          12/3 확정 기준 적용 완료 (전용 키 복호화) · 자사몰 수수료 미적용(0%)
         </div>
       </div>
 
@@ -604,7 +604,7 @@
 
 <script>
 const TOTAL_MOQ = 5000;
-const ENC_PAYLOAD = { iv: "3Ox4UXgkyV4LQW4R", ct: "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" };
+const ENC_PAYLOAD = { iv: "CVUKXLxxTCtd1wDT", ct: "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" };
 let DEFAULT_COST = { cost: 0, ship: 0, feeSs: 0, feeOwn: 0, pList: 0, pSs: 0, pDealer: 0, pB2b: 0 };
 let DEFAULT_ITEMS = [];
 function loadJSON(key, fallback) {
@@ -654,7 +654,7 @@ function calcChannelUnit(priceIncVat, feePct) {
 
 function renderMargins() {
   const rows = [
-    { name: '정가 판매 (자사몰)', price: costCfg.pList, fee: costCfg.feeOwn },
+    { name: '정가 판매 (자사몰)', price: costCfg.pList, fee: costCfg.feeOwn, feeNote: costCfg.feeOwn ? '' : ' · 자사몰 수수료 미적용(0%)' },
     { name: '스마트스토어 이벤트가', price: costCfg.pSs, fee: costCfg.feeSs },
     { name: '딜러·밴드(인플루언서) 공급', price: costCfg.pDealer, fee: 0 },
     { name: '해외 수출 / B2B 도매', price: costCfg.pB2b, fee: 0 }
@@ -668,7 +668,7 @@ function renderMargins() {
       <div class="m-row">
         <div class="m-left">
           <div class="m-name">${r.name}</div>
-          <div class="m-sub">판매가 ${fmt(r.price)}원 (세별도 ${fmt(c.supply)}원)${r.fee ? ` · 수수료 ${r.fee}%` : ''}</div>
+          <div class="m-sub">판매가 ${fmt(r.price)}원 (세별도 ${fmt(c.supply)}원)${r.fee ? ` · 수수료 ${r.fee}%` : (r.feeNote || '')}</div>
         </div>
         <div class="m-right">
           <div class="m-profit" style="${cls}">${sign}${fmt(c.profit)}원</div>
