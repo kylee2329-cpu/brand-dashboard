@@ -10,6 +10,7 @@ import {
   el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock,
   svgIcon, collectChannels, APP_ICON, vendorsToText, vendorsFromText, allocToText, allocFromText,
 } from './render.js';
+import { contentReportsView, reportsBadge } from './content-report.js';
 
 /* ---- URL / 모드 / 자격 복원 --------------------------------
    · private 모드: 명시 URL 자격으로 본문 복호·스키마 확인 성공 후에만
@@ -109,6 +110,29 @@ let editPending = false;   // 저장 요청 진행 중 (취소/내비 잠금)
 let editEl = null;         // 인라인 폼 DOM
 let editHidden = [];       // 폼 노출 위해 숨긴 노드(복원용)
 let editReturnFocus = null;// 닫을 때 포커스 되돌릴 연필
+let contentReports = null;  // data/content-reports.json — 콘텐츠 보고서 탭 (주간 누적)
+let contentReportsErr = false;
+let contentReportsLoading = false;
+
+/** 콘텐츠 보고서 데이터(정적 JSON) 불러오기 — 실패해도 위키 본문에는 영향 없음 */
+async function loadContentReports() {
+  if (contentReportsLoading) return;
+  contentReportsLoading = true;
+  contentReportsErr = false;
+  try {
+    const res = await fetch('./data/content-reports.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    contentReports = await res.json();
+  } catch (e) {
+    contentReportsErr = true;
+  } finally {
+    contentReportsLoading = false;
+  }
+  if (doc) {
+    paintNav();
+    if (activeView === '__content' && !searchQuery && !editing) paintMain();
+  }
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -373,6 +397,7 @@ function paintNav() {
       // 카테고리 이모지는 쓰지 않는다 — 제목만
       container.appendChild(navBtn(sec.id, (sec.title || sec.id), String(sectionCount(sec)) + '개', chip));
     }
+    container.appendChild(navBtn('__content', '콘텐츠 보고서', contentReports ? reportsBadge(contentReports) : (contentReportsErr ? '' : '…'), chip));
     container.appendChild(navBtn('__asks', '확인 필요', String((doc.asks || []).length + flaggedItems().length), chip));
     container.appendChild(navBtn('__history', '히스토리', String((doc.history || []).length), chip));
   };
@@ -381,7 +406,7 @@ function paintNav() {
 }
 
 function navViewExists(id) {
-  if (id === '__asks' || id === '__history') return true;
+  if (id === '__asks' || id === '__history' || id === '__content') return true;
   return (Array.isArray(doc.sections) ? doc.sections : []).some((s) => s.id === id);
 }
 
@@ -410,6 +435,13 @@ function paintMain() {
 
   if (searchQuery) {
     main.appendChild(searchResults(searchQuery));
+    return;
+  }
+  if (activeView === '__content') {
+    main.appendChild(sectionTitle('콘텐츠 보고서'));
+    if (contentReports) main.appendChild(contentReportsView(contentReports));
+    else if (contentReportsErr) main.appendChild(el('div', { class: 'empty' }, '콘텐츠 보고서 데이터를 불러오지 못했어요. 새로고침 후 다시 시도해 주세요.'));
+    else main.appendChild(el('div', { class: 'empty' }, '콘텐츠 보고서를 불러오는 중…'));
     return;
   }
   if (activeView === '__asks') {
@@ -1510,7 +1542,7 @@ function startDocPolling() {
 /* ---- 전역 바인딩 ----------------------------------------- */
 function bindGlobal() {
   const refresh = $('btn-refresh');
-  if (refresh) refresh.addEventListener('click', () => loadData(false).then(() => toast('새로고침')));
+  if (refresh) refresh.addEventListener('click', () => loadData(false).then(() => { loadContentReports(); toast('새로고침'); }));
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && document.activeElement && document.activeElement.id !== 'search'
         && (!document.activeElement.tagName || !/INPUT|TEXTAREA/.test(document.activeElement.tagName))) {
@@ -1585,6 +1617,7 @@ function boot() {
     showGate('링크의 주소나 열쇠 형식이 올바르지 않아요.');
     return;
   }
+  loadContentReports();
   loadData(true).then(startDocPolling);
 }
 
