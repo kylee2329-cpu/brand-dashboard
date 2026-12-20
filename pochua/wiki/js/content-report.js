@@ -363,7 +363,7 @@ function chartCard(spec) {
             plot.appendChild(svgEl('text', {
               class: 'cr-ax-t cr-ax-val', x: p[0], y: above ? p[1] - 8 : p[1] + 15,
               'text-anchor': li >= n - 1 ? 'end' : 'middle',
-              fill: 'var(--cr-' + se.color + ')', style: 'fill: var(--cr-' + se.color + ')'},
+              fill: 'var(--cr-' + se.color + ')', style: 'fill: var(--cr-' + se.color + ')'
             }, se.fmtLast ? se.fmtLast(se.values[li]) : fmtNum(se.values[li])));
           }
         }
