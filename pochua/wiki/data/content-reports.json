@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-21T00:25:00+09:00",
+  "howToAdd": "매주 월요일 reports 배열에 새 주차(회차) 객체를 하나 추가하세요. daily.threads / daily.instagram 에 날짜별 값을 넣으면 누적 추이 그래프는 모든 회차의 날짜를 합쳐 자동으로 이어서 그립니다. 같은 날짜가 여러 회차에 있으면 나중 회차 값이 우선합니다. KPI 카드 · 일간 표 · 요약은 선택한 회차의 값을 보여 줍니다.",
+  "reports": [
+    {
+      "id": "2026-12-21",
+      "round": 1,
+      "status": "draft",
+      "statusLabel": "시안",
+      "weekStart": "2026-12-14",
+      "weekEnd": "2026-12-20",
+      "cumulativeFrom": "2026-12-08",
+      "generatedAt": "2026-12-21T00:25:00+09:00",
+      "source": "아이카(@aika8) 주간 콘텐츠 보고서",
+      "note": "정식 1회차는 2026-12-21(월) 09:00에 라이브 인사이트 재검증을 포함해 최종 발행·누적 반영됩니다.",
+      "summary": {
+        "threads": [
+          "주간(12/14~12/20) 신규 게시물 19건(월 1건·화~일 각 3건), 워밍업 댓글 338건 · 좋아요 343건 실행.",
+          "최근 30일 조회수 1,546 → 2,762회(+1,216회, +78.7%), 반응 30 → 87건(+57건, +190.0%), 팔로워 4 → 7명(+3명)으로 우상향.",
+          "한국(60%)·일본(36%) 중심 노출에 공감 이지선다·리스트형·1인칭 투덜 반말 등 포맷 분산이 조회·답글 유입에 유효했음."
+        ],
+        "instagram": [
+          "연핑크 츄아 통일 확정(12/18) 반영해 9칸 그리드(3×3) 완성 + 릴스 2건(DhEr7y_hsnV 122회, DhKJTH7BcBs 163회) 게시.",
+          "주간(12/14~12/20) 워밍업 좋아요 240건 · 저장 94건 · 공개 댓글 171건 실행.",
+          "12/20 프로페셔널(비즈니스) 계정 전환 및 공개 개인 계정 5곳 선팔로우 테스트 착수(yunii.ly 즉시 맞팔 포함 팔로워 1 → 3명).",
+          "프로페셔널 전환 직전(12/20 14:20 이전)까지의 7일 도달·프로필 방문 인사이트는 일반 계정 제한으로 미확인이며, 12/27 1주일 비교 시점부터 공식 인사이트 비교 가능."
+        ]
+      },
+      "metrics": {
+        "threads": {
+          "prev": { "period": "12/08~12/13", "posts": 6, "comments": 211, "likes": 191, "views30d": 1546, "reactions": 30, "followers": 4 },
+          "week": { "period": "12/14~12/20", "posts": 19, "comments": 338, "likes": 343, "views30d": 2762, "views30dDelta": 1216, "views30dPct": 78.7, "reactions": 87, "reactionsDelta": 57, "reactionsPct": 190.0, "followers": 7, "followersDelta": 3 },
+          "month": { "period": "12/08~12/20", "posts": 25, "postsNote": "유효", "comments": 549, "likes": 534, "views30d": 2762, "reactions": 87, "followers": 7 }
+        },
+        "instagram": {
+          "prev": { "period": "12/08~12/13", "feed": 1, "reels": 0, "likes": 86, "saves": 27, "comments": 47, "followers": 1, "following": 0, "reach": null, "reachNote": "미확인(일반 계정)" },
+          "week": { "period": "12/14~12/20", "feed": 9, "reels": 2, "likes": 240, "saves": 94, "comments": 171, "followers": 3, "followersDelta": 2, "following": 6, "followingDelta": 5, "reach": null, "reachNote": "12/20 프로페셔널 전환 후 측정 시작" },
+          "month": { "period": "12/08~12/20", "feed": 9, "reels": 2, "likes": 326, "saves": 121, "comments": 218, "followers": 3, "following": 6, "reach": null, "reachNote": "12/27 비교 예정" }
+        }
+      },
+      "daily": {
+        "threads": [
+          { "date": "2026-12-10", "views30d": 1304, "reactions": 23, "followers": 3 },
+          { "date": "2026-12-11", "views30d": 1356, "reactions": 24, "followers": 4 },
+          { "date": "2026-12-12", "views30d": 1395, "reactions": 26, "followers": 4 },
+          { "date": "2026-12-13", "views30d": 1546, "reactions": 30, "followers": 4 },
+          { "date": "2026-12-14", "posts": 1, "comments": 32, "likes": 32, "views30d": 1716, "views30dDelta": 170, "reactions": 39, "reactionsDelta": 9, "followers": 5, "followersDelta": 1, "note": "낮 HTTP 500 장애 → 밤 재시도 게시 성공" },
+          { "date": "2026-12-15", "posts": 3, "comments": 53, "likes": 54, "views30d": 1883, "views30dDelta": 167, "reactions": 52, "reactionsDelta": 13, "followers": 6, "followersDelta": 1, "note": "1일 3회 체제 확대 · 유령 게시물 DM 주의" },
+          { "date": "2026-12-16", "posts": 3, "comments": 49, "likes": 49, "views30d": 2037, "views30dDelta": 154, "reactions": 59, "reactionsDelta": 7, "followers": 6, "followersDelta": 0, "note": "중복 1건 즉시 삭제 후 정상화" },
+          { "date": "2026-12-17", "posts": 3, "comments": 48, "likes": 49, "views30d": 2312, "views30dDelta": 275, "reactions": 67, "reactionsDelta": 8, "followers": 6, "followersDelta": 0, "note": "리스트형 글(DhCBlCWE5uB) 반응 양호" },
+          { "date": "2026-12-18", "posts": 3, "comments": 53, "likes": 54, "views30d": 2432, "views30dDelta": 120, "reactions": 74, "reactionsDelta": 7, "followers": 7, "followersDelta": 1, "note": "daebeomhanharu 팔로우" },
+          { "date": "2026-12-19", "posts": 3, "comments": 51, "likes": 51, "views30d": 2576, "views30dDelta": 144, "reactions": 86, "reactionsDelta": 12, "followers": 7, "followersDelta": 0, "note": "yseonh·bk_life83·soso.day1 답글" },
+          { "date": "2026-12-20", "posts": 3, "comments": 52, "likes": 52, "views30d": 2762, "views30dDelta": 186, "reactions": 87, "reactionsDelta": 1, "followers": 7, "followersDelta": 0, "note": "순 팔로워 +5(+1), jhcop972 답글" }
+        ],
+        "instagram": [
+          { "date": "2026-12-11", "feed": 0, "reels": 0, "followers": 0, "following": 0 },
+          { "date": "2026-12-12", "feed": 0, "reels": 0, "followers": 0, "following": 0 },
+          { "date": "2026-12-13", "feed": 1, "reels": 0, "followers": 1, "following": 0 },
+          { "date": "2026-12-14", "feed": 2, "reels": 0, "likes": 30, "saves": 10, "comments": 19, "followers": 1, "following": 0, "note": "2번 피드(Dg63LVBo8yu) 게시 · C2PA 자동 'AI 콘텐츠' 라벨 원인 규명" },
+          { "date": "2026-12-15", "feed": 2, "reels": 0, "likes": 26, "saves": 10, "comments": 18, "followers": 1, "following": 0, "note": "2D요정 삭제 · 2번 재게시 — caBX 제거 업로드 규칙 정착(라벨 0)" },
+          { "date": "2026-12-16", "feed": 5, "reels": 0, "likes": 38, "saves": 14, "comments": 25, "followers": 2, "following": 0, "note": "3·4·5번 피드 게시(누적 5) — alka__oultstear377 팔로우" },
+          { "date": "2026-12-17", "feed": 8, "reels": 0, "likes": 41, "saves": 15, "comments": 29, "followers": 3, "following": 1, "note": "크림 교체 · 6·7·8번(누적 8) — belit_a1 팔로우 · orinoumnote 팔로잉" },
+          { "date": "2026-12-18", "feed": 9, "reels": 1, "likes": 40, "saves": 15, "comments": 24, "followers": 1, "following": 1, "note": "연핑크 통일 9칸 완성 + 릴스 1 — 크림 삭제·연핑크 4건+릴스1 업로드" },
+          { "date": "2026-12-19", "feed": 9, "reels": 1, "likes": 36, "saves": 15, "comments": 27, "followers": 1, "following": 1, "note": "피드 유지(9칸 대기) — iamssin_·roraa._.ootd 답글·좋아요" },
+          { "date": "2026-12-20", "feed": 9, "reels": 2, "likes": 39, "saves": 15, "comments": 29, "followers": 3, "following": 6, "note": "프로페셔널 전환 + 릴스 2탄 — 5곳 선팔로우(yunii.ly 맞팔) · 릴스2 조회 163" }
+        ]
+      },
+      "highlights": [
+        {
+          "channel": "instagram",
+          "title": "연핑크 릴스 2탄 (DhKJTH7BcBs)",
+          "metric": "조회 163회",
+          "text": "9칸 그리드를 해치지 않고('프로필 그리드에서 삭제') 릴스 탭에만 띄운 연핑크 릴스 2탄이 반나절 만에 조회 163회·좋아요·댓글(\"머리위에 체리🍒츄아 매력뽀인또구나?❤️\") 유입."
+        },
+        {
+          "channel": "threads",
+          "title": "공감형 · 리스트형 포맷",
+          "metric": "일 조회 +186~+275회",
+          "text": "일요일 이지선다·목요일 리스트형 발행일 조회 증가폭이 가장 큼(+186~+275회)."
+        }
+      ],
+      "nextSteps": [
+        "12/27(일) 14:25 선팔로우 5곳 1주일 비교 결과(맞팔률·도달·프로필 방문) 정리 전까지 추가 선팔로우 보류.",
+        "인스타 다음 3칸(10~12번) 배치 방향 확정 시 피드 업로드 즉시 재개."
+      ]
+    }
+  ]
+}
