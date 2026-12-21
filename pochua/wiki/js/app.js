@@ -12,6 +12,7 @@ import {
   accountsToText, targetsToText,
 } from './render.js';
 import { contentReportsView, reportsBadge } from './content-report.js';
+import { wikiSectionViews } from './section-views.js';
 
 /* ---- URL / 모드 / 자격 복원 --------------------------------
    · private 모드: 명시 URL 자격으로 본문 복호·스키마 확인 성공 후에만
@@ -96,7 +97,8 @@ const CAN_EDIT = !SHARE_MODE;                    // 공유 모드엔 수정 UI/�
 /* ---- 상태 ------------------------------------------------ */
 let doc = null;
 let meta = null;
-let activeView = null;      // section.id | '__asks' | '__history'
+let activeView = null;      // view ID; a split view can share a stored section ID
+let sectionViews = [];       // display-only; never serialized or used as a write target
 let searchQuery = '';
 let docTimer = null;
 let resultTimer = null;
@@ -325,7 +327,8 @@ function paint() {
   kpi.textContent = '';
   kpi.appendChild(kpiRow(brand.hero, CAN_EDIT ? ((i) => (btn) => openHeroEditor(i, btn)) : null));
 
-  // 네비(사이드바 + 폰 칩)
+  // 네비(사이드바 + 폰 칩) — 기존 공유 사본과 편집 원본에 같은 화면 분류 적용
+  sectionViews = wikiSectionViews(doc.sections);
   paintNav();
 
   // 본문
@@ -388,7 +391,7 @@ function sectionCount(sec) {
 }
 
 function paintNav() {
-  const sections = Array.isArray(doc.sections) ? doc.sections : [];
+  const sections = sectionViews;
   if (!activeView || !navViewExists(activeView)) {
     activeView = sections.length ? sections[0].id : '__asks';
   }
@@ -408,7 +411,16 @@ function paintNav() {
 
 function navViewExists(id) {
   if (id === '__asks' || id === '__history' || id === '__content') return true;
-  return (Array.isArray(doc.sections) ? doc.sections : []).some((s) => s.id === id);
+  return sectionViews.some((s) => s.id === id);
+}
+
+function selectView(id) {
+  if (editing) { if (editPending) return false; closeInlineEdit(false); }
+  activeView = id;
+  if (searchQuery) { searchQuery = ''; $('search').value = ''; }
+  paintNav();
+  paintMain();
+  return true;
 }
 
 function navBtn(id, label, count, chip) {
@@ -420,14 +432,33 @@ function navBtn(id, label, count, chip) {
     el('span', { class: 'nav-t' }, label),
     chip ? null : el('span', { class: 'nav-c' }, count),
   ]);
-  btn.addEventListener('click', () => {
-    if (editing) { if (editPending) return; closeInlineEdit(false); } // 진행 중 잠금, 아니면 수정 취소 후 이동
-    activeView = id;
-    if (searchQuery) { searchQuery = ''; $('search').value = ''; }
-    paintNav();
-    paintMain();
-  });
+  if (active) btn.setAttribute('aria-current', 'page');
+  btn.addEventListener('click', () => selectView(id));
   return btn;
+}
+
+function sectionLinks(sec, channels) {
+  const links = [];
+  if (sec.role === 'sales') {
+    const store = channels.find((ch) => ch.key === 'smartstore' && ch.href);
+    if (store) links.push(qlNode(store));
+    links.push(el('a', {
+      class: 'ql', href: 'https://pochua.com/', target: '_blank', rel: 'noopener noreferrer',
+    }, '공식몰 보기'));
+  }
+  const related = sec.role === 'sales' ? 'targets' : sec.role === 'targets' ? 'sales' : '';
+  const other = related && sectionViews.find((s) => s.role === related);
+  if (other) {
+    const jump = el('button', { class: 'ql', type: 'button' }, other.title + ' 보기');
+    jump.addEventListener('click', () => {
+      if (selectView(other.id)) {
+        const heading = $('main').querySelector('.sec-title');
+        if (heading) { heading.tabIndex = -1; heading.focus(); }
+      }
+    });
+    links.push(jump);
+  }
+  return links.length ? el('div', { class: 'v-link-btns section-channels' }, links) : null;
 }
 
 function paintMain() {
@@ -466,14 +497,15 @@ function paintMain() {
     main.appendChild(historyBlock(doc.history));
     return;
   }
-  const sec = (Array.isArray(doc.sections) ? doc.sections : []).find((s) => s.id === activeView);
+  const sec = sectionViews.find((s) => s.id === activeView);
   if (!sec) { main.appendChild(el('div', { class: 'empty' }, '섹션이 없어요.')); return; }
-  main.appendChild(sectionTitle(sec.title || sec.id));
-  const grid = el('div', { class: 'ios-group' });
-  const items = Array.isArray(sec.items) ? sec.items : [];
+  main.appendChild(sectionTitle(sec.title));
   const channels = collectChannels(doc);
-  if (!items.length) grid.appendChild(el('div', { class: 'empty' }, '항목이 없어요.'));
-  for (const it of items) grid.appendChild(cardFor(it, sec.id, channels));
+  const links = sectionLinks(sec, channels);
+  if (links) main.appendChild(links);
+  const grid = el('div', { class: 'ios-group' });
+  if (!sec.items.length) grid.appendChild(el('div', { class: 'empty' }, '항목이 없어요.'));
+  for (const it of sec.items) grid.appendChild(cardFor(it, sec.sourceId, channels));
   main.appendChild(grid);
 }
 
@@ -1024,9 +1056,9 @@ function allocQtyHandler(secId, itemId) {
 }
 function flaggedItems() {
   const out = [];
-  for (const sec of (doc && Array.isArray(doc.sections) ? doc.sections : [])) {
-    for (const it of (Array.isArray(sec.items) ? sec.items : [])) {
-      if (it && it.tag === '확인필요') out.push({ it, secId: sec.id, secName: sec.title || sec.id });
+  for (const sec of sectionViews) {
+    for (const it of sec.items) {
+      if (it && it.tag === '확인필요') out.push({ it, secId: sec.sourceId, secName: sec.title });
     }
   }
   return out;
@@ -1087,14 +1119,14 @@ function sectionTitle(text) {
 function searchResults(q) {
   const needle = q.toLowerCase();
   const hits = [];
-  for (const sec of (Array.isArray(doc.sections) ? doc.sections : [])) {
-    for (const it of (Array.isArray(sec.items) ? sec.items : [])) {
+  for (const sec of sectionViews) {
+    for (const it of sec.items) {
       const hay = [it.label, it.value, it.note,
         it.kind === 'vendors' ? vendorsToText(it.rows) : '',
         it.kind === 'accounts' ? accountsToText(it.rows) : '',
         it.kind === 'targets' ? targetsToText(it.rows) : '',
       ].filter(Boolean).join(' ').toLowerCase();
-      if (hay.indexOf(needle) !== -1) hits.push({ it, secId: sec.id });
+      if (hay.indexOf(needle) !== -1) hits.push({ it, secId: sec.sourceId, secName: sec.title });
     }
   }
   const wrap = el('div', {});
@@ -1102,7 +1134,7 @@ function searchResults(q) {
   const grid = el('div', { class: 'ios-group' });
   const channels = collectChannels(doc);
   if (!hits.length) grid.appendChild(el('div', { class: 'empty' }, '찾는 내용이 없어요.'));
-  for (const h of hits) grid.appendChild(cardFor(h.it, h.secId, channels));
+  for (const h of hits) grid.appendChild(cardFor(h.it, h.secId, channels, h.secName));
   wrap.appendChild(grid);
   return wrap;
 }
