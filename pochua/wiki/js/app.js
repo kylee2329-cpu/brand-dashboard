@@ -9,6 +9,7 @@ import { newKey, looksLikeKey } from './crypto.js';
 import {
   el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock,
   svgIcon, collectChannels, APP_ICON, vendorsToText, vendorsFromText, allocToText, allocFromText,
+  accountsToText, targetsToText,
 } from './render.js';
 import { contentReportsView, reportsBadge } from './content-report.js';
 
@@ -486,14 +487,16 @@ function cardFor(it0, secId, channels, secName) {
   const it = (it0 && it0.kind === 'stock') ? Object.assign({}, it0, { _alloc: findAllocRows() }) : it0; // 화면용 사본(저장 안 됨)
   const can = CAN_EDIT && it.id;
   return itemCard(it, copy,
-    (can && it.kind !== 'stock' && it.kind !== 'calendar' && it.kind !== 'chars') ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
+    (can && it.kind !== 'stock' && it.kind !== 'calendar' && it.kind !== 'chars' && it.kind !== 'accounts' && it.kind !== 'targets') ? (btn) => openItemEditor(secId, it.id, btn) : null, channels, missingChannel,
     can ? (btn) => deleteItem(secId, it.id, btn) : null,
     can ? (btn) => openTagPicker(secId, it.id, btn) : null,
     secName || null,
     (can && it.kind === 'alloc') ? allocQtyHandler(secId, it.id)
       : (can && it.kind === 'stock') ? stockHandler(secId, it.id)
       : (can && it.kind === 'calendar') ? calHandler(secId, it.id)
-      : (can && it.kind === 'chars') ? charsHandler(secId, it.id) : null);
+      : (can && it.kind === 'chars') ? charsHandler(secId, it.id)
+      : (can && it.kind === 'accounts') ? accountsHandler(secId, it.id)
+      : (can && it.kind === 'targets') ? targetsHandler(secId, it.id) : null);
 }
 
 /* ---- 일정 달력: 목록 칸 수정·일정 추가·삭제 → 바로 저장 */
@@ -655,6 +658,173 @@ function charsHandler(secId, itemId) {
   }
   return { edit: (r) => form(r), add: () => form(null) };
 }
+/* ---- 계정 목록(kind: 'accounts'): 계정 추가·수정·삭제(창에서) → 바로 저장 ----
+   · 비밀번호·인증번호 등 보안 정보는 넣지 않는다(아이디·URL·상태만) */
+function accountRowHandler(secId, itemId) {
+  const loc = (d) => {
+    const s = (d.sections || []).find((x) => x.id === secId);
+    const it = s && (s.items || []).find((x) => x.id === itemId);
+    if (!it) { const e = new Error('목록을 찾지 못했어요.'); e.code = 'conflict'; throw e; }
+    if (!Array.isArray(it.rows)) it.rows = [];
+    return it;
+  };
+  const hist = (d, note) => { if (!Array.isArray(d.history)) d.history = []; d.history.push({ d: todayStr(), t: '직접 수정', by: '직접 수정', note }); };
+  const commit = (apply, notif, okMsg) => {
+    editPending = true;
+    return commitEdit(WIKI_ID, KEY, { apply, by: '직접 수정', notif })
+      .then(() => { editPending = false; closeModal(); toast(okMsg); loadData(false); })
+      .catch((e) => { editPending = false; toast((e && e.code === 'conflict') ? '다른 곳에서 먼저 바뀌었어요. 새로고침 후 다시 해 주세요.' : ((e && e.message) || '저장하지 못했어요.')); throw e; });
+  };
+  const normUrl = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    return safeUrl(/^[a-z]+:\/\//i.test(s) ? s : ('https://' + s));
+  };
+  function form(r) {
+    if (editing && editing.type !== 'accounts') return;
+    const isNew = !r;
+    r = r || { name: '', handle: '', email: '', status: '', url: '', url2: '', url2Label: '', note: '' };
+    editing = { type: 'accounts' };
+    const c = {
+      name: einput(r.name, { placeholder: '서비스 이름 예: Instagram' }),
+      handle: einput(r.handle, { placeholder: '아이디·핸들 예: @pochua_official' }),
+      email: einput(r.email, { placeholder: '가입·관리 이메일' }),
+      status: einput(r.status, { placeholder: '상태 예: 운영 중 / 심사 대기' }),
+      url: einput(r.url, { type: 'url', placeholder: 'https://' }),
+      url2: einput(r.url2, { type: 'url', placeholder: '관리자센터 등 보조 주소 (선택)' }),
+      url2Label: einput(r.url2Label, { placeholder: '보조 주소 버튼 이름 (기본: 관리자센터)' }),
+      note: etextarea(r.note, '비고 (스페이스 번호 등 — 비밀번호·인증번호는 적지 마세요)'),
+    };
+    const save = el('button', { class: 'btn btn-primary', type: 'button' }, isNew ? '추가' : '저장');
+    const kids = [
+      efield('서비스·계정 이름', c.name), efield('아이디·핸들', c.handle), efield('이메일', c.email),
+      efield('상태', c.status), efield('대표 주소 (URL)', c.url), efield('보조 주소 (URL)', c.url2),
+      efield('보조 주소 이름', c.url2Label), efield('비고', c.note),
+    ];
+    const acts = [save];
+    if (!isNew) {
+      const del = el('button', { class: 'btn btn-ghost ch-del', type: 'button' }, '삭제');
+      del.addEventListener('click', () => {
+        if (!confirm('이 계정을 삭제할까요?\n' + (r.name || ''))) return;
+        del.disabled = true;
+        commit((cur) => {
+          const d = JSON.parse(JSON.stringify(cur)); const it = loc(d);
+          const i = it.rows.findIndex((x) => x && x.id === r.id);
+          if (i === -1) { const e = new Error('conflict'); e.code = 'conflict'; throw e; }
+          const [rm] = it.rows.splice(i, 1);
+          pushTrash(d, { type: 'acctRow', secId, itemId, index: i, item: rm });
+          hist(d, '계정 · 삭제 ' + (r.name || ''));
+          return d;
+        }, '[직접 수정] 계정 삭제: ' + (r.name || ''), '삭제했어요').catch(() => { del.disabled = false; });
+      });
+      acts.push(del);
+    }
+    kids.push(el('div', { class: 'edit-actions' }, acts));
+    openModal(isNew ? '계정 추가' : '계정 수정', kids);
+    save.addEventListener('click', () => {
+      const su = normUrl(c.url.value);
+      if (su === null) { toast('대표 주소가 올바르지 않아요 (http/https)'); c.url.focus(); return; }
+      const su2 = normUrl(c.url2.value);
+      if (su2 === null) { toast('보조 주소가 올바르지 않아요 (http/https)'); c.url2.focus(); return; }
+      const nv = {
+        name: c.name.value.trim(), handle: c.handle.value.trim(), email: c.email.value.trim(), status: c.status.value.trim(),
+        url: su, url2: su2, url2Label: c.url2Label.value.trim(), note: c.note.value.trim(),
+      };
+      if (!nv.name) { toast('이름을 적어 주세요'); c.name.focus(); return; }
+      save.disabled = true;
+      const id = r.id || ('acc' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+      commit((cur) => {
+        const d = JSON.parse(JSON.stringify(cur)); const it = loc(d);
+        let row = it.rows.find((x) => x && x.id === id);
+        if (!row) { if (!isNew) { const e = new Error('conflict'); e.code = 'conflict'; throw e; } row = { id }; it.rows.push(row); }
+        for (const [k, v] of Object.entries(nv)) { if (v) row[k] = v; else delete row[k]; }
+        hist(d, '계정 · ' + (isNew ? '추가 ' : '수정 ') + nv.name);
+        return d;
+      }, '[직접 수정] 계정 ' + (isNew ? '추가: ' : '수정: ') + nv.name, isNew ? '계정을 추가했어요' : '저장했어요').catch(() => { save.disabled = false; });
+    });
+    setTimeout(() => (isNew ? c.name : c.handle || c.name).focus(), 30);
+  }
+  return { edit: (r) => form(r), add: () => form(null) };
+}
+function accountsHandler(secId, itemId) { return accountRowHandler(secId, itemId); }
+
+/* ---- 입점 목표 채널 보드(kind: 'targets'): 채널 추가·수정·삭제(창에서) → 바로 저장 ---- */
+const TARGET_STATUS_LIST = ['준비중', '심사중', '입점완료', '보류'];
+function targetRowHandler(secId, itemId) {
+  const loc = (d) => {
+    const s = (d.sections || []).find((x) => x.id === secId);
+    const it = s && (s.items || []).find((x) => x.id === itemId);
+    if (!it) { const e = new Error('목록을 찾지 못했어요.'); e.code = 'conflict'; throw e; }
+    if (!Array.isArray(it.rows)) it.rows = [];
+    return it;
+  };
+  const hist = (d, note) => { if (!Array.isArray(d.history)) d.history = []; d.history.push({ d: todayStr(), t: '직접 수정', by: '직접 수정', note }); };
+  const commit = (apply, notif, okMsg) => {
+    editPending = true;
+    return commitEdit(WIKI_ID, KEY, { apply, by: '직접 수정', notif })
+      .then(() => { editPending = false; closeModal(); toast(okMsg); loadData(false); })
+      .catch((e) => { editPending = false; toast((e && e.code === 'conflict') ? '다른 곳에서 먼저 바뀌었어요. 새로고침 후 다시 해 주세요.' : ((e && e.message) || '저장하지 못했어요.')); throw e; });
+  };
+  function form(r) {
+    if (editing && editing.type !== 'targets') return;
+    const isNew = !r;
+    r = r || { name: '', status: '준비중', need: '', when: '', link: '' };
+    editing = { type: 'targets' };
+    const statusOpts = TARGET_STATUS_LIST.slice();
+    if (r.status && !statusOpts.includes(r.status)) statusOpts.push(r.status);
+    const c = {
+      name: einput(r.name, { placeholder: '예: 카카오톡 스토어' }),
+      status: el('select', { class: 'edit-select' }, statusOpts.map((s) => { const o = el('option', { value: s }, s); if ((r.status || '준비중') === s) o.selected = true; return o; })),
+      need: etextarea(r.need, '필요 조건·비고'),
+      when: einput(r.when, { placeholder: '예정 시점 예: 2026-01 / 미정' }),
+      link: einput(r.link, { type: 'url', placeholder: '관련 링크 주소(선택)' }),
+    };
+    const save = el('button', { class: 'btn btn-primary', type: 'button' }, isNew ? '추가' : '저장');
+    const kids = [
+      efield('채널 이름', c.name), efield('상태', c.status), efield('필요 조건·비고', c.need),
+      efield('예정 시점', c.when), efield('관련 링크 (URL)', c.link),
+    ];
+    const acts = [save];
+    if (!isNew) {
+      const del = el('button', { class: 'btn btn-ghost ch-del', type: 'button' }, '삭제');
+      del.addEventListener('click', () => {
+        if (!confirm('이 목표 채널을 삭제할까요?\n' + (r.name || ''))) return;
+        del.disabled = true;
+        commit((cur) => {
+          const d = JSON.parse(JSON.stringify(cur)); const it = loc(d);
+          const i = it.rows.findIndex((x) => x && x.id === r.id);
+          if (i === -1) { const e = new Error('conflict'); e.code = 'conflict'; throw e; }
+          const [rm] = it.rows.splice(i, 1);
+          pushTrash(d, { type: 'targetRow', secId, itemId, index: i, item: rm });
+          hist(d, '입점 목표 채널 · 삭제 ' + (r.name || ''));
+          return d;
+        }, '[직접 수정] 입점 목표 채널 삭제: ' + (r.name || ''), '삭제했어요').catch(() => { del.disabled = false; });
+      });
+      acts.push(del);
+    }
+    kids.push(el('div', { class: 'edit-actions' }, acts));
+    openModal(isNew ? '입점 목표 채널 추가' : '입점 목표 채널 수정', kids);
+    save.addEventListener('click', () => {
+      let u = c.link.value.trim();
+      if (u) { const su = safeUrl(/^[a-z]+:\/\//i.test(u) ? u : ('https://' + u)); if (!su) { toast('링크 주소가 올바르지 않아요 (http/https)'); c.link.focus(); return; } u = su; }
+      const nv = { name: c.name.value.trim(), status: c.status.value, need: c.need.value.trim(), when: c.when.value.trim(), link: u };
+      if (!nv.name) { toast('채널 이름을 적어 주세요'); c.name.focus(); return; }
+      save.disabled = true;
+      const id = r.id || ('tg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+      commit((cur) => {
+        const d = JSON.parse(JSON.stringify(cur)); const it = loc(d);
+        let row = it.rows.find((x) => x && x.id === id);
+        if (!row) { if (!isNew) { const e = new Error('conflict'); e.code = 'conflict'; throw e; } row = { id }; it.rows.push(row); }
+        for (const [k, v] of Object.entries(nv)) { if (v) row[k] = v; else delete row[k]; }
+        hist(d, '입점 목표 채널 · ' + (isNew ? '추가 ' : '수정 ') + nv.name);
+        return d;
+      }, '[직접 수정] 입점 목표 채널 ' + (isNew ? '추가: ' : '수정: ') + nv.name, isNew ? '목표 채널을 추가했어요' : '저장했어요').catch(() => { save.disabled = false; });
+    });
+    setTimeout(() => (isNew ? c.name : c.need).focus(), 30);
+  }
+  return { edit: (r) => form(r), add: () => form(null) };
+}
+function targetsHandler(secId, itemId) { return targetRowHandler(secId, itemId); }
 /* ---- 재고 관리: 칸 수정·줄 추가·줄 삭제 → 바로 저장 (배분표와 같은 큐 사용) */
 function stockQueue(apply, notif, okMsg) {
   allocPendingN++;
@@ -919,7 +1089,11 @@ function searchResults(q) {
   const hits = [];
   for (const sec of (Array.isArray(doc.sections) ? doc.sections : [])) {
     for (const it of (Array.isArray(sec.items) ? sec.items : [])) {
-      const hay = [it.label, it.value, it.note, it.kind === 'vendors' ? vendorsToText(it.rows) : ''].filter(Boolean).join(' ').toLowerCase();
+      const hay = [it.label, it.value, it.note,
+        it.kind === 'vendors' ? vendorsToText(it.rows) : '',
+        it.kind === 'accounts' ? accountsToText(it.rows) : '',
+        it.kind === 'targets' ? targetsToText(it.rows) : '',
+      ].filter(Boolean).join(' ').toLowerCase();
       if (hay.indexOf(needle) !== -1) hits.push({ it, secId: sec.id });
     }
   }

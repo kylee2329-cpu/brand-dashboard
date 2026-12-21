@@ -304,6 +304,10 @@ export function copyTextOf(item) {
       return calToText(item.rows);
     case 'chars':
       return charsToText(item.rows);
+    case 'accounts':
+      return accountsToText(item.rows);
+    case 'targets':
+      return targetsToText(item.rows);
     case 'list':
       return (Array.isArray(item.rows) ? item.rows : []).join('\n');
     case 'timeline':
@@ -840,6 +844,152 @@ function valChars(item, h) {
   }
   return wrap;
 }
+
+/* ---- 계정 목록 (kind: 'accounts') ------------------------------
+   rows: [{ id, name, handle, email, status, url, url2, url2Label, note }]
+   · 비밀번호·인증번호 등 보안 정보는 넣지 않는다 (아이디·URL·상태만)
+   · 값 줄을 누르면 그 값만 복사 · 주소는 바로 열기 버튼
+   · 편집 모드: 계정 추가·수정·삭제 (창에서) */
+const ACCT_STATUS_CLASS = (s) => /완료|승인|운영|사용/.test(String(s)) ? 'c3' : /대기|확인|심사/.test(String(s)) ? 'c5' : 'c6';
+export function accountsToText(rows) {
+  return (Array.isArray(rows) ? rows : []).map((r) => [
+    String(r.name || ''), String(r.handle || ''), String(r.email || ''), String(r.status || ''),
+    String(r.url || ''), String(r.url2 || ''), String(r.note || ''),
+  ].join('\t')).join('\n');
+}
+function valAccounts(item, h, copy) {
+  const rows = (Array.isArray(item.rows) ? item.rows : []).filter((r) => r && typeof r === 'object');
+  const wrap = el('div', { class: 'acct-list' });
+  if (!rows.length) wrap.appendChild(el('div', { class: 'empty' }, h ? '아직 계정이 없어요. 아래 + 계정 추가로 넣어 주세요.' : '등록된 계정이 없어요.'));
+  for (const r of rows) {
+    const card = el('div', { class: 'acct' });
+    const head = el('div', { class: 'acct-head' }, [
+      el('span', { class: 'acct-name' }, String(r.name || '')),
+      r.status ? el('span', { class: 'cal-chip ' + ACCT_STATUS_CLASS(r.status) }, String(r.status)) : null,
+    ]);
+    if (h) {
+      const b = el('button', { class: 'ebtn', type: 'button', 'aria-label': String(r.name || '') + ' 계정 수정' }, [iconEl('pencil')]);
+      b.addEventListener('click', (e) => { e.stopPropagation(); h.edit(r); });
+      head.appendChild(b);
+    }
+    card.appendChild(head);
+    const grid = el('div', { class: 'acct-grid' });
+    const kv = (k, v, cp) => {
+      if (!v) return;
+      const line = el('div', { class: 'acct-kv' + (cp ? ' copyable' : ''), title: cp ? '눌러서 복사' : null, role: cp ? 'button' : null, tabindex: cp ? '0' : null }, [
+        el('span', { class: 'acct-k' }, k),
+        el('span', { class: 'acct-v' }, String(v)),
+      ]);
+      if (cp) {
+        const doCopy = (e) => { e.stopPropagation(); if (typeof copy === 'function') copy(String(v), k); };
+        line.addEventListener('click', doCopy);
+        line.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doCopy(e); } });
+      }
+      grid.appendChild(line);
+    };
+    kv('아이디', r.handle, true);
+    kv('이메일', r.email, true);
+    kv('주소', r.url, true);
+    kv('보조 주소', r.url2, true);
+    kv('비고', r.note, false);
+    if (grid.childNodes.length) card.appendChild(grid);
+    const acts = [];
+    const u = safeUrl(r.url);
+    const u2 = safeUrl(r.url2);
+    if (u) {
+      const def = channelOfItem({ url: u, label: r.name });
+      const lbl = def ? (def.label + ' 열기') : '열기';
+      acts.push(el('a', { class: 'btn btn-open', href: u, target: '_blank', rel: 'noopener noreferrer', title: u, 'aria-label': lbl + ' (새 창)' }, [def ? svgIcon(def.shapes) : svgIcon(ICON.link), lbl]));
+    }
+    if (u2) {
+      const lbl = String(r.url2Label || '관리자센터') + ' 열기';
+      acts.push(el('a', { class: 'btn btn-open', href: u2, target: '_blank', rel: 'noopener noreferrer', title: u2, 'aria-label': lbl + ' (새 창)' }, [svgIcon(ICON.link), lbl]));
+    }
+    if (acts.length) card.appendChild(el('div', { class: 'acct-acts' }, acts));
+    wrap.appendChild(card);
+  }
+  if (h) {
+    const add = el('button', { class: 'btn btn-ghost tg-add', type: 'button' }, '+ 계정 추가');
+    add.addEventListener('click', (e) => { e.stopPropagation(); h.add(); });
+    wrap.appendChild(add);
+  }
+  return wrap;
+}
+
+/* ---- 입점 목표 채널 보드 (kind: 'targets') ---------------------
+   rows: [{ id, name, status, need, when, link }]
+   · 상태(준비중·심사중·입점완료·보류)별 필터 · 필요 조건·예정 시점 추적
+   · 편집 모드: 채널 추가·수정·삭제 (창에서) */
+export const TARGET_STATUS = ['준비중', '심사중', '입점완료', '보류'];
+const TARGET_CLASS = { '준비중': 'c5', '심사중': 'c6', '입점완료': 'c3', '보류': 'c7' };
+let targetFilter = '전체';
+export function targetsToText(rows) {
+  return (Array.isArray(rows) ? rows : []).map((r) => [
+    String(r.name || ''), String(r.status || ''), String(r.when || ''), String(r.need || ''), String(r.link || ''),
+  ].join('\t')).join('\n');
+}
+function valTargets(item, h) {
+  const rows = (Array.isArray(item.rows) ? item.rows : []).filter((r) => r && typeof r === 'object');
+  const wrap = el('div', { class: 'targets' });
+  const counts = { '전체': rows.length };
+  for (const r of rows) { const s = r.status || '준비중'; counts[s] = (counts[s] || 0) + 1; }
+  const opts = ['전체'].concat(TARGET_STATUS.filter((s) => counts[s]));
+  for (const s of Object.keys(counts)) { if (s !== '전체' && !opts.includes(s)) opts.push(s); }
+  if (!opts.includes(targetFilter)) targetFilter = '전체';
+  const bar = el('div', { class: 'ch-filter', role: 'tablist' });
+  const list = el('div', { class: 'tg-list' });
+  const draw = () => {
+    list.textContent = '';
+    for (const b of bar.children) b.classList.toggle('on', b.dataset.s === targetFilter);
+    const shown = rows.filter((r) => targetFilter === '전체' || (r.status || '준비중') === targetFilter);
+    if (!shown.length) list.appendChild(el('div', { class: 'empty' }, h ? '아직 목표 채널이 없어요. 아래 + 채널 추가로 넣어 주세요.' : '해당하는 목표 채널이 없어요.'));
+    for (const r of shown) {
+      const card = el('div', { class: 'tg-card' });
+      const head = el('div', { class: 'tg-head' }, [
+        el('span', { class: 'tg-name' }, String(r.name || '')),
+        el('span', { class: 'cal-chip ' + (TARGET_CLASS[r.status] || 'c6') }, String(r.status || '준비중')),
+      ]);
+      if (h) {
+        const b = el('button', { class: 'ebtn', type: 'button', 'aria-label': String(r.name || '') + ' 수정' }, [iconEl('pencil')]);
+        b.addEventListener('click', (e) => { e.stopPropagation(); h.edit(r); });
+        head.appendChild(b);
+      }
+      card.appendChild(head);
+      const kv = (k, v) => {
+        if (!v) return;
+        card.appendChild(el('div', { class: 'tg-kv' }, [
+          el('div', { class: 'tg-k' }, k),
+          el('div', { class: 'tg-v' }, String(v)),
+        ]));
+      };
+      kv('필요 조건', r.need);
+      kv('예정 시점', r.when);
+      const u = safeUrl(r.link);
+      if (u) {
+        const def = channelOfItem({ url: u, label: r.name });
+        const lbl = def ? (def.label + ' 열기') : '열기';
+        card.appendChild(el('div', { class: 'tg-acts' }, [
+          el('a', { class: 'btn btn-open', href: u, target: '_blank', rel: 'noopener noreferrer', title: u, 'aria-label': lbl + ' (새 창)' }, [def ? svgIcon(def.shapes) : svgIcon(ICON.link), lbl]),
+        ]));
+      }
+      list.appendChild(card);
+    }
+  };
+  for (const s of opts) {
+    const b = el('button', { class: 'ch-fbtn', type: 'button', dataset: { s } }, [s, el('span', { class: 'ch-fn' }, String(counts[s] || 0))]);
+    b.addEventListener('click', (e) => { e.stopPropagation(); targetFilter = s; draw(); });
+    bar.appendChild(b);
+  }
+  wrap.appendChild(bar);
+  wrap.appendChild(list);
+  draw();
+  if (h) {
+    const add = el('button', { class: 'btn btn-ghost tg-add', type: 'button' }, '+ 채널 추가');
+    add.addEventListener('click', (e) => { e.stopPropagation(); h.add(); });
+    wrap.appendChild(add);
+  }
+  return wrap;
+}
 /* ---- 업체별 블록 (kind: 'vendors') ---------------------------
    rows: [{ name, desc, status, qty, cost, costNote, period, details:[[k,v]], note }]
    수량·비용·기간을 큰 글씨로 한눈에, 나머지는 아래 작은 줄로 */
@@ -1025,6 +1175,8 @@ function valueBlock(item, copy, onQty) {
     case 'stock': return valStock(item, onQty);
     case 'calendar': return valCalendar(item, onQty);
     case 'chars': return valChars(item, onQty);
+    case 'accounts': return valAccounts(item, onQty, copy);
+    case 'targets': return valTargets(item, onQty);
     case 'list': return valList(item);
     case 'timeline': return valTimeline(item);
     case 'text':
