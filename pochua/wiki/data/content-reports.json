@@ -1,42 +1,45 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-21T00:25:00+09:00",
+  "updatedAt": "2026-12-21T09:14:00+09:00",
   "howToAdd": "매주 월요일 reports 배열에 새 주차(회차) 객체를 하나 추가하세요. daily.threads / daily.instagram 에 날짜별 값을 넣으면 누적 추이 그래프는 모든 회차의 날짜를 합쳐 자동으로 이어서 그립니다. 같은 날짜가 여러 회차에 있으면 나중 회차 값이 우선합니다. KPI 카드 · 일간 표 · 요약은 선택한 회차의 값을 보여 줍니다.",
   "reports": [
     {
       "id": "2026-12-21",
       "round": 1,
-      "status": "draft",
-      "statusLabel": "시안",
+      "status": "confirmed",
+      "statusLabel": "정식",
       "weekStart": "2026-12-14",
       "weekEnd": "2026-12-20",
       "cumulativeFrom": "2026-12-08",
-      "generatedAt": "2026-12-21T00:25:00+09:00",
+      "generatedAt": "2026-12-21T09:14:00+09:00",
       "source": "아이카(@aika8) 주간 콘텐츠 보고서",
-      "note": "정식 1회차는 2026-12-21(월) 09:00에 라이브 인사이트 재검증을 포함해 최종 발행·누적 반영됩니다.",
+      "note": "2026-12-21 09:06~09:14 라이브 인사이트 재검증을 반영한 정식 1회차입니다.",
       "summary": {
         "threads": [
-          "주간(12/14~12/20) 신규 게시물 19건(월 1건·화~일 각 3건), 워밍업 댓글 338건 · 좋아요 343건 실행.",
-          "최근 30일 조회수 1,546 → 2,762회(+1,216회, +78.7%), 반응 30 → 87건(+57건, +190.0%), 팔로워 4 → 7명(+3명)으로 우상향.",
-          "한국(60%)·일본(36%) 중심 노출에 공감 이지선다·리스트형·1인칭 투덜 반말 등 포맷 분산이 조회·답글 유입에 유효했음."
+          "주간(12/14~12/20) 신규 게시물 19건(월 1건·화~일 각 3건), 워밍업 댓글 338건 · 좋아요 330건(등록 확인 기준) 실행. 게시물 누적 26건(전주 7 + 금주 19).",
+          "라이브 확인(12/21 09:06~09:09): 팔로워 7명 · 팔로잉 10명 · 최근 30일 조회수 2,842회 · 조회한 사람 2,104명 · 반응 88건 · 순 팔로워 +5(+250%).",
+          "최근 30일 조회수 1,546 → 2,842회(+1,296회, +83.8%), 반응 30 → 88건(+58건, +193.3%), 팔로워 4 → 7명(+3명)으로 가속 상승.",
+          "한국(60%)·일본(36%) 중심 노출에 공감 이지선다·리스트형·1인칭 투덜 반말·비하인드 포맷 분산이 조회·답글 유입에 유효했음.",
+          "방향 전환(12/21 01:28, #포츄아): 대표님이 포츄아 방향을 '키링 코스메틱 중심'(립에센스+츄아 홀더 키링)으로 변경 — 기존 미니·포켓 콘셉트는 유지하고 대표 형태만 키링 코스메틱으로 진행. 홀더 업체(굿즈웨이/더디바인)·아트박스 등 굿즈 채널 검토가 중요해짐."
         ],
         "instagram": [
-          "연핑크 츄아 통일 확정(12/18) 반영해 9칸 그리드(3×3) 완성 + 릴스 2건(DhEr7y_hsnV 122회, DhKJTH7BcBs 163회) 게시.",
-          "주간(12/14~12/20) 워밍업 좋아요 240건 · 저장 94건 · 공개 댓글 171건 실행.",
-          "12/20 프로페셔널(비즈니스) 계정 전환 및 공개 개인 계정 5곳 선팔로우 테스트 착수(yunii.ly 즉시 맞팔 포함 팔로워 1 → 3명).",
-          "프로페셔널 전환 직전(12/20 14:20 이전)까지의 7일 도달·프로필 방문 인사이트는 일반 계정 제한으로 미확인이며, 12/27 1주일 비교 시점부터 공식 인사이트 비교 가능."
+          "라이브 확인(12/21 09:07~09:14): 게시물 9 · 릴스 2 · 팔로워 4명 · 팔로우 6. 연핑크 츄아 통일 확정(12/18) 반영해 9칸 그리드(3×3) 완성 + 릴스 2건(DhKJTH7BcBs 181회, DhEr7y_hsnV 122회 — 릴스 탭 기준) 게시.",
+          "주간(12/14~12/20) 워밍업 좋아요 250건 · 저장 94건 · 공개 댓글 171건(총 515 액션) 실행. 12월 누적 좋아요 349 · 저장 126 · 댓글 226.",
+          "12/20 프로페셔널(비즈니스) 계정 전환 및 공개 개인 계정 5곳 선팔로우 테스트 착수(yunii.ly 즉시 맞팔 → 팔로워 1 → 3명, 12/21 09시 4명).",
+          "전환 후 첫 공식 인사이트(1일차, 최근 7일=30일 동일): 조회수 486 · 조회한 사람 281 · 반응 51 · 참여한 계정 21 · 프로필 방문 336 · 총 팔로워 4. 조회 비중은 릴스 60.6% / 게시물 39.4%, 반응 비중은 게시물 74.5% / 릴스 25.5%. 12/27(전환 후 7일)부터 추세 비교 가능.",
+          "방향 전환(12/21 01:28) 반영: 인스타 다음 3칸(10~12번)·릴스·스레드 소구점과 체험단·시딩 문구를 '가방에 거는 키링 코스메틱(립에센스+츄아 홀더)' 기준으로 전환."
         ]
       },
       "metrics": {
         "threads": {
-          "prev": { "period": "12/08~12/13", "posts": 6, "comments": 211, "likes": 191, "views30d": 1546, "reactions": 30, "followers": 4 },
-          "week": { "period": "12/14~12/20", "posts": 19, "comments": 338, "likes": 343, "views30d": 2762, "views30dDelta": 1216, "views30dPct": 78.7, "reactions": 87, "reactionsDelta": 57, "reactionsPct": 190.0, "followers": 7, "followersDelta": 3 },
-          "month": { "period": "12/08~12/20", "posts": 25, "postsNote": "유효", "comments": 549, "likes": 534, "views30d": 2762, "reactions": 87, "followers": 7 }
+          "prev": { "period": "12/08~12/13", "posts": 7, "comments": 194, "likes": 174, "views30d": 1546, "reactions": 30, "followers": 4 },
+          "week": { "period": "12/14~12/20", "posts": 19, "comments": 338, "likes": 330, "views30d": 2842, "views30dDelta": 1296, "views30dPct": 83.8, "reactions": 88, "reactionsDelta": 58, "reactionsPct": 193.3, "followers": 7, "followersDelta": 3 },
+          "month": { "period": "12/08~12/20", "posts": 26, "postsNote": "라이브 확인", "comments": 532, "likes": 504, "views30d": 2842, "reactions": 88, "followers": 7 }
         },
         "instagram": {
-          "prev": { "period": "12/08~12/13", "feed": 1, "reels": 0, "likes": 86, "saves": 27, "comments": 47, "followers": 1, "following": 0, "reach": null, "reachNote": "미확인(일반 계정)" },
-          "week": { "period": "12/14~12/20", "feed": 9, "reels": 2, "likes": 240, "saves": 94, "comments": 171, "followers": 3, "followersDelta": 2, "following": 6, "followingDelta": 5, "reach": null, "reachNote": "12/20 프로페셔널 전환 후 측정 시작" },
-          "month": { "period": "12/08~12/20", "feed": 9, "reels": 2, "likes": 326, "saves": 121, "comments": 218, "followers": 3, "following": 6, "reach": null, "reachNote": "12/27 비교 예정" }
+          "prev": { "period": "12/08~12/13", "feed": 1, "reels": 0, "likes": 99, "saves": 32, "comments": 55, "followers": 1, "following": 0, "reach": null, "reachNote": "미확인(일반 계정)" },
+          "week": { "period": "12/14~12/20", "feed": 9, "reels": 2, "likes": 250, "saves": 94, "comments": 171, "followers": 4, "followersDelta": 3, "following": 6, "followingDelta": 6, "reach": 486, "reachNote": "프로페셔널 인사이트(전환 후 1일차, 7일=30일 동일): 조회수 486 · 조회한 사람 281 · 반응 51 · 참여 계정 21 · 프로필 방문 336 · 총 팔로워 4" },
+          "month": { "period": "12/08~12/20", "feed": 9, "reels": 2, "likes": 349, "saves": 126, "comments": 226, "followers": 4, "following": 6, "reach": 486, "reachNote": "12/27(전환 후 7일)부터 추세 비교 예정" }
         }
       },
       "daily": {
@@ -45,13 +48,14 @@
           { "date": "2026-12-11", "views30d": 1356, "reactions": 24, "followers": 4 },
           { "date": "2026-12-12", "views30d": 1395, "reactions": 26, "followers": 4 },
           { "date": "2026-12-13", "views30d": 1546, "reactions": 30, "followers": 4 },
-          { "date": "2026-12-14", "posts": 1, "comments": 32, "likes": 32, "views30d": 1716, "views30dDelta": 170, "reactions": 39, "reactionsDelta": 9, "followers": 5, "followersDelta": 1, "note": "낮 HTTP 500 장애 → 밤 재시도 게시 성공" },
+          { "date": "2026-12-14", "posts": 1, "comments": 32, "likes": 21, "views30d": 1716, "views30dDelta": 170, "reactions": 39, "reactionsDelta": 9, "followers": 5, "followersDelta": 1, "note": "낮 HTTP 500 장애 → 밤 21:09 재시도 게시 성공 · 좋아요 11건 서버 미등록(등록 확인 21건)" },
           { "date": "2026-12-15", "posts": 3, "comments": 53, "likes": 54, "views30d": 1883, "views30dDelta": 167, "reactions": 52, "reactionsDelta": 13, "followers": 6, "followersDelta": 1, "note": "1일 3회 체제 확대 · 유령 게시물 DM 주의" },
           { "date": "2026-12-16", "posts": 3, "comments": 49, "likes": 49, "views30d": 2037, "views30dDelta": 154, "reactions": 59, "reactionsDelta": 7, "followers": 6, "followersDelta": 0, "note": "중복 1건 즉시 삭제 후 정상화" },
-          { "date": "2026-12-17", "posts": 3, "comments": 48, "likes": 49, "views30d": 2312, "views30dDelta": 275, "reactions": 67, "reactionsDelta": 8, "followers": 6, "followersDelta": 0, "note": "리스트형 글(DhCBlCWE5uB) 반응 양호" },
+          { "date": "2026-12-17", "posts": 3, "comments": 48, "likes": 49, "views30d": 2312, "views30dDelta": 275, "reactions": 67, "reactionsDelta": 8, "followers": 6, "followersDelta": 0, "note": "리스트형 글(DhCBlCWE5uB) 포함 — 일일 조회 증가폭 최대" },
           { "date": "2026-12-18", "posts": 3, "comments": 53, "likes": 54, "views30d": 2432, "views30dDelta": 120, "reactions": 74, "reactionsDelta": 7, "followers": 7, "followersDelta": 1, "note": "daebeomhanharu 팔로우" },
           { "date": "2026-12-19", "posts": 3, "comments": 51, "likes": 51, "views30d": 2576, "views30dDelta": 144, "reactions": 86, "reactionsDelta": 12, "followers": 7, "followersDelta": 0, "note": "yseonh·bk_life83·soso.day1 답글" },
-          { "date": "2026-12-20", "posts": 3, "comments": 52, "likes": 52, "views30d": 2762, "views30dDelta": 186, "reactions": 87, "reactionsDelta": 1, "followers": 7, "followersDelta": 0, "note": "순 팔로워 +5(+1), jhcop972 답글" }
+          { "date": "2026-12-20", "posts": 3, "comments": 52, "likes": 52, "views30d": 2762, "views30dDelta": 186, "reactions": 87, "reactionsDelta": 1, "followers": 7, "followersDelta": 0, "note": "순 팔로워 +5(+1) · jhcop972 답글" },
+          { "date": "2026-12-21", "views30d": 2842, "views30dDelta": 80, "reactions": 88, "reactionsDelta": 1, "followers": 7, "note": "09:06~09:09 라이브 검증 · 게시물 누적 26건(오전 발행 전)" }
         ],
         "instagram": [
           { "date": "2026-12-11", "feed": 0, "reels": 0, "followers": 0, "following": 0 },
@@ -63,26 +67,31 @@
           { "date": "2026-12-17", "feed": 8, "reels": 0, "likes": 41, "saves": 15, "comments": 29, "followers": 3, "following": 1, "note": "크림 교체 · 6·7·8번(누적 8) — belit_a1 팔로우 · orinoumnote 팔로잉" },
           { "date": "2026-12-18", "feed": 9, "reels": 1, "likes": 40, "saves": 15, "comments": 24, "followers": 1, "following": 1, "note": "연핑크 통일 9칸 완성 + 릴스 1 — 크림 삭제·연핑크 4건+릴스1 업로드" },
           { "date": "2026-12-19", "feed": 9, "reels": 1, "likes": 36, "saves": 15, "comments": 27, "followers": 1, "following": 1, "note": "피드 유지(9칸 대기) — iamssin_·roraa._.ootd 답글·좋아요" },
-          { "date": "2026-12-20", "feed": 9, "reels": 2, "likes": 39, "saves": 15, "comments": 29, "followers": 3, "following": 6, "note": "프로페셔널 전환 + 릴스 2탄 — 5곳 선팔로우(yunii.ly 맞팔) · 릴스2 조회 163" }
+          { "date": "2026-12-20", "feed": 9, "reels": 2, "likes": 39, "saves": 15, "comments": 29, "followers": 3, "following": 6, "note": "프로페셔널 전환 + 릴스 2탄(DhKJTH7BcBs) — 5곳 선팔로우(yunii.ly 맞팔) · 릴스2 조회 121 → 163(12/21 09시 181)" },
+          { "date": "2026-12-21", "feed": 9, "reels": 2, "followers": 4, "following": 6, "note": "09:07~09:14 라이브 검증 — 변동 없음 · 릴스 조회 181 / 122 · 인사이트 1일차 집계" }
         ]
       },
       "highlights": [
         {
           "channel": "instagram",
           "title": "연핑크 릴스 2탄 (DhKJTH7BcBs)",
-          "metric": "조회 163회",
-          "text": "9칸 그리드를 해치지 않고('프로필 그리드에서 삭제') 릴스 탭에만 띄운 연핑크 릴스 2탄이 반나절 만에 조회 163회·좋아요·댓글(\"머리위에 체리🍒츄아 매력뽀인또구나?❤️\") 유입."
+          "metric": "조회 181회(릴스 탭) · 인사이트 180회",
+          "text": "9칸 그리드를 해치지 않고('프로필 그리드에서 삭제') 릴스 탭에만 띄운 연핑크 릴스 2탄이 조회 181회(인사이트 180회)·좋아요·댓글(\"머리위에 체리🍒츄아 매력뽀인또구나?❤️\") 유입. 전환 후 첫 인사이트에서 릴스가 조회 비중 60.6%."
         },
         {
           "channel": "threads",
-          "title": "공감형 · 리스트형 포맷",
-          "metric": "일 조회 +186~+275회",
-          "text": "일요일 이지선다·목요일 리스트형 발행일 조회 증가폭이 가장 큼(+186~+275회)."
+          "title": "공감형 · 리스트형 · 비하인드 포맷",
+          "metric": "일 조회 +186~+275회 · 게시물 최고 12회",
+          "text": "일요일 이지선다·목요일 리스트형 발행일 조회 증가폭이 가장 큼(+186~+275회). 게시물별 조회수는 '인턴이 퇴근한다고 주머니를 털었는데 나는 안 나왔음…'(DhDJTQEk3MG, 12/17 밤) 12회, '토요일 오후인데 인턴이 갑자기… 데리고 나감'(DhHo-u6Ezqo, 12/19 오후) 10회, '금요일 밤에 내가 절대 안 하는 것들'(DhFtxMVE5Hp, 12/18 밤) 8회."
         }
       ],
       "nextSteps": [
-        "12/27(일) 14:25 선팔로우 5곳 1주일 비교 결과(맞팔률·도달·프로필 방문) 정리 전까지 추가 선팔로우 보류.",
-        "인스타 다음 3칸(10~12번) 배치 방향 확정 시 피드 업로드 즉시 재개."
+        "키링 코스메틱 방향 반영 (최우선): 인스타 다음 3칸(10~12번)과 향후 릴스·스레드 소구점을 '가방에 거는 키링 코스메틱(립에센스+츄아 홀더)' 백참·실사용 무드 중심으로 기획(12/18 홀더·체리 참·츄아 키링 시안 연계). 대표님의 세부 일정·가격 확정 공유 시 즉시 제작·업로드, 확정 전까지는 현 9칸 유지 + 워밍업만 진행.",
+        "선팔로우 테스트 판정: 12/27(일) 14:25 1주일 비교(맞팔률·도달·프로필 방문) 전까지 추가 선팔로우 보류.",
+        "Instagram 프로페셔널 인사이트 첫 비교: 12/27(전환 후 7일)에 7일/30일 지표를 다시 확인해 주간 보고서에 공식 추이 반영.",
+        "Threads 1일 3회 체제 유지 + 활동 시간대 활용: 토 15~18시(847명)·목 21~24시(776명)·금 15~18시(774명) 활동이 많은 점을 참고해 금·목 저녁 발행(21시)과 주말 오후 발행 비중을 높이는 실험. 이지선다·리스트형·투덜 반말·비하인드를 주간에 고루 배분.",
+        "Instagram 릴스 비중 확대: 첫 인사이트에서 릴스가 조회의 60.6% → 다음 3칸 확정과 함께 릴스 주 1~2건 루틴 제안.",
+        "서버 이슈 모니터링: 좋아요 등록 해제·중복 게시·유령 게시물 DM 재발 여부를 매 회차 로그로 확인."
       ]
     }
   ]
