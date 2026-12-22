@@ -5,7 +5,7 @@
    =========================================================== */
 
 import { getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId, commitEdit } from './store.js';
-import { newKey, looksLikeKey } from './crypto.js';
+import { newKey, looksLikeKey, seal, unseal, toB64url } from './crypto.js';
 import {
   el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock,
   svgIcon, collectChannels, APP_ICON, vendorsToText, vendorsFromText, allocToText, allocFromText,
@@ -1809,12 +1809,97 @@ function syncHeaderHeight() {
   }
 }
 
+/* 차후 출시 시안 등록. 공개 정적 자산에는 시안 원문/원본을 넣지 않는다. */
+function bindFutureConcept() {
+  if (!CAN_EDIT || !KEY || !safeWikiId(WIKI_ID)) return;
+  const trigger = $('composer-trigger');
+  if (!trigger) return;
+  const open = el('button', { class: 'btn btn-ghost', type: 'button' }, '출시 시안 등록');
+  trigger.after(open);
+  open.addEventListener('click', () => {
+    if (!doc || editing || editPending) return;
+    editing = { type: 'future-concept' };
+    const name = einput('', { placeholder: '제품 시안 제목' });
+    name.maxLength = 150;
+    const date = einput(todayStr(), { type: 'date' });
+    const author = einput('', { placeholder: '시안 제안자' });
+    author.maxLength = 80;
+    const desc = etextarea('', '구성, 라인업, 확정 전 검수 메모');
+    desc.maxLength = 3000;
+    const file = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' });
+    const save = el('button', { type: 'button', class: 'btn btn-primary' }, '검토 시안 저장');
+    const result = el('div', { role: 'status' });
+    openModal('차후 출시아이템 등록', [
+      efield('시안 제목', name), efield('시안 날짜', date), efield('제안자', author),
+      efield('시안 설명과 검수 메모', desc), efield('시안 원본 이미지', file),
+      el('div', {}, '상태: 검토 중 / 미확정'), el('div', { class: 'edit-actions' }, [save]), result,
+    ]);
+    save.addEventListener('click', async () => {
+      const original = file.files?.[0];
+      const entry = { id: 'future-' + crypto.randomUUID(), name: name.value.trim(), by: author.value.trim(),
+        date: date.value, desc: desc.value.trim(), status: '검토 중', round: '제품 시안' };
+      if (!entry.name || !entry.date || !entry.desc) { result.textContent = '시안 제목·날짜·설명을 입력해 주세요.'; return; }
+      if (!original || !/^image\/(jpeg|png|webp)$/.test(original.type) || original.size > 8 * 1024 * 1024) {
+        result.textContent = '8MB 이하 JPEG, PNG 또는 WebP 원본을 선택해 주세요.'; return;
+      }
+      editPending = true; save.disabled = true;
+      result.textContent = '시안을 저장하고 있습니다.';
+      try {
+        entry.img = await shrinkImage(original, 1100);
+        const bytes = new Uint8Array(await original.arrayBuffer());
+        const payload = { filename: original.name, type: original.type, data: toB64url(bytes) };
+        const envelope = await seal(KEY, payload);
+        const verified = await unseal(KEY, envelope);
+        if (!verified || verified.data !== payload.data || verified.type !== payload.type || verified.filename !== payload.filename) {
+          throw new Error('원본 백업 검증에 실패했어요.');
+        }
+        const backup = el('a', { class: 'btn btn-ghost', download: 'wiki-image-' + entry.date + '.sealed.json',
+          href: 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify({ format: 'pochua-wiki-image-backup-v1', envelope })) },
+        '암호화한 원본 백업 내려받기');
+        const normalize = s => String(s || '').normalize('NFKC').replace(/\s/g, '');
+        await commitEdit(WIKI_ID, KEY, { by: '직접 수정', notif: '[직접 수정] 차후 출시아이템 · ' + entry.name, apply: (current) => {
+          const next = structuredClone(current);
+          const title = '차후 출시아이템';
+          let section = next.sections.find(s => normalize(s.title) === normalize(title));
+          if (!section) {
+            if (next.sections.some(s => s.id === 'future-launch-items')) throw new Error('카테고리 ID 충돌로 저장을 멈췄어요.');
+            section = { id: 'future-launch-items', title, items: [] };
+            next.sections.push(section);
+          }
+          if (!Array.isArray(section.items)) throw new Error('카테고리 구조를 확인해 주세요.');
+          const repeated = section.items.some(item => normalize(item.label) === normalize(entry.name) ||
+            (Array.isArray(item.rows) && item.rows.some(r => normalize(r?.name) === normalize(entry.name) && r?.date === entry.date)));
+          if (repeated) throw new Error('이 제목과 날짜의 시안이 이미 있어요.');
+          const board = { id: 'future-concept-' + entry.id, kind: 'chars', label: '검토 시안', rows: [entry] };
+          section.items.push(board);
+          if (!Array.isArray(next.history)) next.history = [];
+          next.history.push({ d: todayStr(), t: '직접 수정', by: '직접 수정', note: title + ' · ' + entry.name + ' (검토 중 / 미확정)' });
+          return next;
+        } });
+        result.textContent = '위키에 저장했습니다. 공개 저장소에는 암호화 백업만 올려 주세요. ';
+        result.appendChild(backup);
+        const savedView = el('button', { class: 'btn btn-ghost', type: 'button' }, '저장된 시안 보기');
+        savedView.addEventListener('click', async () => {
+          closeModal(); await loadData(false);
+          const view = sectionViews.find(s => normalize(s.title) === normalize('차후 출시아이템'));
+          if (view) selectView(view.id);
+        });
+        result.appendChild(savedView);
+      } catch (e) {
+        result.textContent = e.message || '시안을 저장하지 못했어요.';
+        save.disabled = false;
+      } finally { editPending = false; }
+    });
+  });
+}
+
 function boot() {
   preloadFonts();
   syncHeaderHeight();
   bindGlobal();
   bindSearch();
   bindComposer();
+  bindFutureConcept();
   bindShare();
   applyShareMode();
 
