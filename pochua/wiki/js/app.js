@@ -592,23 +592,23 @@ function focusNewCalRow() {
 
 /* ---- 캐릭터 후보 보드: 후보 추가·수정·삭제(창에서) → 바로 저장 · 이미지는 작은 썸네일로 줄여 문서에 보관 */
 const CHAR_STATUS_LIST = ['확정', '잠정 확정', '유력', '검토 중', '보류', '지난 후보'];
-function shrinkImage(file, max) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const im = new Image();
-    im.onload = () => {
-      const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(im.naturalWidth * s)); c.height = Math.max(1, Math.round(im.naturalHeight * s));
-      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      let out = c.toDataURL('image/webp', 0.72);
-      if (!/^data:image\/webp/.test(out)) out = c.toDataURL('image/jpeg', 0.75);
-      resolve(out);
-    };
-    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('이미지를 읽지 못했어요')); };
-    im.src = url;
-  });
+async function shrinkImage(file, max) {
+  // Decode the selected bytes directly. Blob image URLs are not allowed by the wiki's CSP.
+  let im;
+  try { im = await createImageBitmap(file); }
+  catch { throw new Error('이미지를 읽지 못했어요'); }
+  try {
+    const scale = Math.min(1, max / Math.max(im.width, im.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(im.width * scale));
+    canvas.height = Math.max(1, Math.round(im.height * scale));
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(im, 0, 0, canvas.width, canvas.height);
+    const webp = canvas.toDataURL('image/webp', 0.72);
+    return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.75);
+  } finally { im.close(); }
 }
 function charsHandler(secId, itemId) {
   const loc = (d) => stockLocate(d, secId, itemId);
