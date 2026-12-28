@@ -6,8 +6,9 @@
 
 import {
   getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId, commitEdit,
-  allowAuthPrompt, isAuthError, isAuthBlocked, hasAccessToken,
-} from './store.js?v=24';
+  allowAuthPrompt, isAuthError, isAuthBlocked, hasAccessToken, isAccessPromptOpen,
+  registerLinkKey, forgetAccessToken,
+} from './store.js?v=25';
 import { newKey, looksLikeKey, seal, unseal, toB64url } from './crypto.js';
 import {
   el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock,
@@ -1803,12 +1804,23 @@ function startDocPolling() {
 
 /* ---- 전역 바인딩 ----------------------------------------- */
 function bindGlobal() {
+  const forget = $('btn-forget-access');
+  if (!SHARE_MODE && forget) forget.addEventListener('click', () => {
+    if (isBusy()) { toast('작성·수정을 끝낸 뒤 열쇠를 지워 주세요.'); return; }
+    if (!forgetAccessToken()) {
+      showAuthGate('열쇠가 지워졌는지 확인하지 못했어요. 공용 PC라면 브라우저에서 이 사이트의 데이터를 삭제해 주세요.');
+      return;
+    }
+    refreshing = true;
+    location.reload();
+  });
   const refresh = $('btn-refresh');
   if (refresh) refresh.addEventListener('click', () => {
     allowAuthPrompt();
     loadData(false).then((ok) => { loadContentReports(); if (ok !== false) toast('새로고침'); });
   });
   document.addEventListener('keydown', (e) => {
+    if (isAccessPromptOpen()) return;
     if (e.key === '/' && document.activeElement && document.activeElement.id !== 'search'
         && (!document.activeElement.tagName || !/INPUT|TEXTAREA/.test(document.activeElement.tagName))) {
       e.preventDefault();
@@ -1967,6 +1979,8 @@ function boot() {
     showGate('링크의 주소나 열쇠 형식이 올바르지 않아요.');
     return;
   }
+  // 메타가 본문보다 먼저 인증을 요청하므로 링크 열쇠를 여기서 등록한다.
+  if (!SHARE_MODE) registerLinkKey(KEY);
   loadContentReports();
   loadData(true).then(startDocPolling);
 }
@@ -1999,8 +2013,8 @@ function registerSW() {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (refreshing) return;
     if (!settled) { settled = true; return; } // 최초 claim 소비
-    // 접근 열쇠는 메모리에만 있으므로, 입력한 뒤에는 자동 리로드 대신 버튼
-    if (isBusy() || hasAccessToken()) { showUpdate(); return; } // 더티 초안/전송 중 → 리로드 대신 버튼
+    // 입력 중인 모달과 현재 세션을 새 서비스워커가 끊지 않게 한다.
+    if (isBusy() || hasAccessToken() || isAccessPromptOpen()) { showUpdate(); return; } // 더티 초안/전송 중 → 리로드 대신 버튼
     refreshing = true;
     location.reload();
   });

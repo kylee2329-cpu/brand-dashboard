@@ -3,7 +3,7 @@
    · 경로: /brandwiki/<wikiId>/...  (회의록 앱과 경로가 달라 별도 래퍼)
    · 암호는 crypto.js(seal/unseal)를 그대로 재사용한다 — 원본은 수정하지 않음
    · #k= 열쇠는 링크 프래그먼트에만 있고 서버로 전송되지 않는다
-   · 접근 열쇠(Bearer)는 #k 와 별개 · 이 탭의 메모리에만 두고 저장하지 않는다
+   · 접근 열쇠(Bearer)는 #k 와 별개 · 개인 모드에서 선택한 경우에만 브라우저에 기억
    · 익명 요청은 공유 사본 GET /share.json 하나뿐
    · 데이터 노드에는 암호문만 올라간다(예외: meta/pending/done/inbox.at — 짧은 평문)
    =========================================================== */
@@ -13,71 +13,128 @@ import { seal, unseal } from './crypto.js';
 const API_ORIGIN = 'https://api.pochua-wiki.workers.dev'; // index.html 의 connect-src 와 함께 바꾼다
 const TIMEOUT = 15000;
 
-/* ---- 접근 열쇠 (메모리 전용) ------------------------------ */
-let accessToken = '';
-let authBlocked = false;      // 취소·실패 뒤에는 사용자가 다시 시도할 때까지 묻지 않는다
-const linkKeys = new Set();   // #k 열쇠를 접근 열쇠 칸에 잘못 넣어도 전송하지 않기 위한 목록
+/* ---- 접근 열쇠 ------------------------------------------ */
+const TOKEN_STORE = 'pochua_wiki_editor_bearer_v1';
+const SHARE_MODE = new URLSearchParams(location.search).get('share') === '1';
+let access = null;           // { token, remember } · 객체 동등성으로 동시 요청을 구분
+let authBlocked = false;     // 취소·실패 뒤에는 사용자가 다시 시도할 때까지 묻지 않는다
+let inputPending = null;     // 여러 요청이 동시에 거절되어도 모달은 하나만 연다
+const linkKeys = new Set();  // #k 열쇠를 접근 열쇠 칸에 잘못 넣어도 전송하지 않는다
 
-const ASK_FIRST = '브랜드 위키 접근 열쇠를 입력해 주세요.\n(전용 링크의 #k= 열쇠와는 다른 값이에요. 이 탭에서만 기억하고 저장하지 않아요.)';
-const ASK_WRONG = '접근 열쇠가 맞지 않아요. 한 번 더 입력해 주세요.';
-const ASK_FORMAT = '접근 열쇠 형식이 아니에요. 링크나 #k= 값이 아닌 접근 열쇠를 입력해 주세요.';
+const ASK_WRONG = '접근 열쇠가 맞지 않거나 만료됐어요. 다시 입력해 주세요.';
+const ASK_FORMAT = '링크나 #k= 값이 아닌 접근 열쇠를 입력해 주세요.';
 
 function authError(code, message) {
   const e = new Error(message);
-  e.code = code; // 'auth' | 'auth_cancelled'
+  e.code = code;
   return e;
 }
 export const isAuthError = (e) => !!e && (e.code === 'auth' || e.code === 'auth_cancelled');
 export const isAuthBlocked = () => authBlocked;
-export const hasAccessToken = () => accessToken !== '';
-/** 사용자가 직접 누른 동작에서만 호출 — 취소 뒤 다시 물을 수 있게 한다 */
+export const hasAccessToken = () => access !== null;
+export const isAccessPromptOpen = () => inputPending !== null;
+export function registerLinkKey(key) { if (key) linkKeys.add(key); }
 export function allowAuthPrompt() { authBlocked = false; }
 
 function cancelled() {
   authBlocked = true;
   return authError('auth_cancelled', '접근 열쇠를 입력하지 않아 중단했어요. 다시 시도하면 입력창이 열려요.');
 }
-function rejected() {
-  accessToken = '';
-  authBlocked = true;
-  return authError('auth', '접근 열쇠가 맞지 않아요. 다시 시도해 주세요.');
-}
 
 function validToken(t) {
-  if (!/^[\x21-\x7e]{1,512}$/.test(t)) return false; // 헤더에 넣을 수 없는 값 차단(오류 문구 노출 방지)
+  if (!/^[\x21-\x7e]{1,512}$/.test(t)) return false;
   if (t.includes('#') || t.includes('://') || t.startsWith('k=')) return false;
   for (const k of linkKeys) if (k && t.includes(k)) return false;
   return true;
 }
 
-function requireToken(message = ASK_FIRST) {
-  if (accessToken && validToken(accessToken)) return accessToken;
-  accessToken = '';
-  if (authBlocked) throw cancelled();
-  let ask = message;
-  for (let i = 0; i < 2; i++) {
-    let v = null;
-    try { v = globalThis.prompt(ask, ''); } catch (e) { v = null; }
-    const t = String(v == null ? '' : v).trim();
-    if (!t) throw cancelled();
-    if (validToken(t)) { accessToken = t; return t; }
-    ask = ASK_FORMAT;
-  }
-  throw rejected();
+function storedToken() {
+  if (SHARE_MODE) return '';
+  try { return localStorage.getItem(TOKEN_STORE) || ''; } catch { return ''; }
+}
+function removeStoredToken(expected) {
+  if (SHARE_MODE) return false;
+  try {
+    if (expected !== undefined && localStorage.getItem(TOKEN_STORE) !== expected) return true;
+    localStorage.removeItem(TOKEN_STORE);
+    return true;
+  } catch { return false; }
+}
+export function forgetAccessToken() {
+  if (SHARE_MODE) return false;
+  access = null;
+  authBlocked = true;
+  return removeStoredToken();
 }
 
-/**
- * 공통 요청. auth=true 면 Bearer 를 붙이고, 401 이면 다시 물어 딱 한 번만 재시도한다.
- * 시간 제한은 입력창을 닫은 뒤부터 잰다. read(res) 까지 같은 제한 안에서 처리한다.
- */
+function requestAccess(message) {
+  const dialog = document.getElementById('access-dialog');
+  const form = document.getElementById('access-form');
+  const input = document.getElementById('access-input');
+  const remember = document.getElementById('access-remember');
+  const status = document.getElementById('access-status');
+  const cancel = document.getElementById('access-cancel');
+  return new Promise((resolve) => {
+    function finish(value) {
+      input.value = '';
+      form.removeEventListener('submit', onSubmit);
+      dialog.removeEventListener('cancel', onCancel);
+      cancel.removeEventListener('click', onCancel);
+      dialog.close();
+      resolve(value);
+    }
+    function onSubmit(e) {
+      e.preventDefault();
+      const token = input.value.trim();
+      if (!validToken(token)) {
+        input.value = '';
+        status.textContent = ASK_FORMAT;
+        input.focus();
+        return;
+      }
+      finish({ token, remember: remember.checked });
+    }
+    function onCancel(e) { e.preventDefault(); finish(null); }
+    input.value = '';
+    remember.checked = true;
+    status.textContent = message;
+    form.addEventListener('submit', onSubmit);
+    dialog.addEventListener('cancel', onCancel);
+    cancel.addEventListener('click', onCancel);
+    dialog.showModal();
+    input.focus();
+  });
+}
+
+async function requireToken(message = '', restore = true) {
+  if (SHARE_MODE) throw authError('auth', '공유 모드에서는 접근 열쇠를 사용하지 않아요.');
+  if (authBlocked) throw cancelled();
+  if (access && validToken(access.token)) return access;
+  if (access) removeStoredToken(access.token);
+  access = null;
+  if (restore) {
+    const token = storedToken();
+    if (token && validToken(token)) return (access = { token, remember: false });
+    if (token) removeStoredToken(token);
+  }
+  if (!inputPending) {
+    inputPending = requestAccess(message).then((value) => {
+      if (!value || authBlocked) throw cancelled();
+      return (access = value);
+    }).finally(() => { inputPending = null; });
+  }
+  return inputPending;
+}
+
+/** 401/403: 없어진 열쇠를 지우고 한 번만 재입력·재시도. 입력 시간은 타임아웃에서 제외한다. */
 async function apiFetch(url, init, read, { auth = true, timeout = TIMEOUT } = {}) {
-  let token = auth ? requireToken() : '';
+  let used = auth ? await requireToken() : null;
   for (let retried = false; ; retried = true) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeout);
     try {
       const headers = { ...(init.headers || {}) };
-      if (auth) headers.Authorization = `Bearer ${token}`;
+      if (used) headers.Authorization = 'Bearer ' + used.token;
       const res = await fetch(url, {
         ...init,
         headers,
@@ -87,14 +144,26 @@ async function apiFetch(url, init, read, { auth = true, timeout = TIMEOUT } = {}
         redirect: 'error',
         signal: ctrl.signal,
       });
-      if (!(auth && res.status === 401)) return await read(res);
+      if (!used || (res.status !== 401 && res.status !== 403)) {
+        // 서버가 승인한 편집 열쇠만 저장한다. 로그아웃/교체된 요청은 다시 저장하지 않는다.
+        if (res.ok && used && access === used && used.remember) {
+          used.remember = false;
+          try { if (!SHARE_MODE) localStorage.setItem(TOKEN_STORE, used.token); }
+          catch { /* 저장이 막힌 브라우저에서는 이 탭에서만 사용 */ }
+        }
+        return await read(res);
+      }
     } finally {
       clearTimeout(timer);
     }
-    // 401 — 다른 요청이 이미 새 열쇠를 받았다면 그것을 쓰고 다시 묻지 않는다
-    if (accessToken === token) accessToken = '';
-    if (retried) throw rejected();
-    token = requireToken(ASK_WRONG);
+    // 지연 응답으로 다른 요청이 받은 새 열쇠를 지우지 않는다.
+    if (!access || access === used || access.token !== used.token) removeStoredToken(used.token);
+    if (access === used) {
+      access = null;
+      if (retried) authBlocked = true;
+    }
+    if (retried) throw authError('auth', '접근 열쇠가 맞지 않아요. 다시 시도해 주세요.');
+    used = await requireToken(ASK_WRONG, false);
   }
 }
 
