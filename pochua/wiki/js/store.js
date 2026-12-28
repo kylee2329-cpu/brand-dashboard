@@ -1,15 +1,102 @@
 /* ===========================================================
-   store.js — 브랜드 위키 동기화 (Firebase RTDB · REST 어댑터)
+   store.js — 브랜드 위키 동기화 (Worker API · Firebase RTDB 호환 REST)
    · 경로: /brandwiki/<wikiId>/...  (회의록 앱과 경로가 달라 별도 래퍼)
    · 암호는 crypto.js(seal/unseal)를 그대로 재사용한다 — 원본은 수정하지 않음
    · #k= 열쇠는 링크 프래그먼트에만 있고 서버로 전송되지 않는다
+   · 접근 열쇠(Bearer)는 #k 와 별개 · 이 탭의 메모리에만 두고 저장하지 않는다
+   · 익명 요청은 공유 사본 GET /share.json 하나뿐
    · 데이터 노드에는 암호문만 올라간다(예외: meta/pending/done/inbox.at — 짧은 평문)
    =========================================================== */
 
 import { seal, unseal } from './crypto.js';
 
-const RTDB = 'https://pickle-office-c7e87-default-rtdb.firebaseio.com';
+const API_ORIGIN = 'https://api.pochua-wiki.workers.dev'; // index.html 의 connect-src 와 함께 바꾼다
 const TIMEOUT = 15000;
+
+/* ---- 접근 열쇠 (메모리 전용) ------------------------------ */
+let accessToken = '';
+let authBlocked = false;      // 취소·실패 뒤에는 사용자가 다시 시도할 때까지 묻지 않는다
+const linkKeys = new Set();   // #k 열쇠를 접근 열쇠 칸에 잘못 넣어도 전송하지 않기 위한 목록
+
+const ASK_FIRST = '브랜드 위키 접근 열쇠를 입력해 주세요.\n(전용 링크의 #k= 열쇠와는 다른 값이에요. 이 탭에서만 기억하고 저장하지 않아요.)';
+const ASK_WRONG = '접근 열쇠가 맞지 않아요. 한 번 더 입력해 주세요.';
+const ASK_FORMAT = '접근 열쇠 형식이 아니에요. 링크나 #k= 값이 아닌 접근 열쇠를 입력해 주세요.';
+
+function authError(code, message) {
+  const e = new Error(message);
+  e.code = code; // 'auth' | 'auth_cancelled'
+  return e;
+}
+export const isAuthError = (e) => !!e && (e.code === 'auth' || e.code === 'auth_cancelled');
+export const isAuthBlocked = () => authBlocked;
+export const hasAccessToken = () => accessToken !== '';
+/** 사용자가 직접 누른 동작에서만 호출 — 취소 뒤 다시 물을 수 있게 한다 */
+export function allowAuthPrompt() { authBlocked = false; }
+
+function cancelled() {
+  authBlocked = true;
+  return authError('auth_cancelled', '접근 열쇠를 입력하지 않아 중단했어요. 다시 시도하면 입력창이 열려요.');
+}
+function rejected() {
+  accessToken = '';
+  authBlocked = true;
+  return authError('auth', '접근 열쇠가 맞지 않아요. 다시 시도해 주세요.');
+}
+
+function validToken(t) {
+  if (!/^[\x21-\x7e]{1,512}$/.test(t)) return false; // 헤더에 넣을 수 없는 값 차단(오류 문구 노출 방지)
+  if (t.includes('#') || t.includes('://') || t.startsWith('k=')) return false;
+  for (const k of linkKeys) if (k && t.includes(k)) return false;
+  return true;
+}
+
+function requireToken(message = ASK_FIRST) {
+  if (accessToken && validToken(accessToken)) return accessToken;
+  accessToken = '';
+  if (authBlocked) throw cancelled();
+  let ask = message;
+  for (let i = 0; i < 2; i++) {
+    let v = null;
+    try { v = globalThis.prompt(ask, ''); } catch (e) { v = null; }
+    const t = String(v == null ? '' : v).trim();
+    if (!t) throw cancelled();
+    if (validToken(t)) { accessToken = t; return t; }
+    ask = ASK_FORMAT;
+  }
+  throw rejected();
+}
+
+/**
+ * 공통 요청. auth=true 면 Bearer 를 붙이고, 401 이면 다시 물어 딱 한 번만 재시도한다.
+ * 시간 제한은 입력창을 닫은 뒤부터 잰다. read(res) 까지 같은 제한 안에서 처리한다.
+ */
+async function apiFetch(url, init, read, { auth = true, timeout = TIMEOUT } = {}) {
+  let token = auth ? requireToken() : '';
+  for (let retried = false; ; retried = true) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeout);
+    try {
+      const headers = { ...(init.headers || {}) };
+      if (auth) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(url, {
+        ...init,
+        headers,
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+        credentials: 'omit',
+        redirect: 'error',
+        signal: ctrl.signal,
+      });
+      if (!(auth && res.status === 401)) return await read(res);
+    } finally {
+      clearTimeout(timer);
+    }
+    // 401 — 다른 요청이 이미 새 열쇠를 받았다면 그것을 쓰고 다시 묻지 않는다
+    if (accessToken === token) accessToken = '';
+    if (retried) throw rejected();
+    token = requireToken(ASK_WRONG);
+  }
+}
 
 /** Firebase 키로 안전한 형태인지 — 경로 주입 방지 */
 export function safeWikiId(id) {
@@ -21,19 +108,11 @@ function safePushId(id) {
 
 export function base(wikiId) {
   if (!safeWikiId(wikiId)) throw new Error('보관함 주소 형식이 올바르지 않아요');
-  return `${RTDB}/brandwiki/${encodeURIComponent(wikiId)}`;
+  return `${API_ORIGIN}/brandwiki/${encodeURIComponent(wikiId)}`;
 }
 
-async function req(url, opts = {}, timeout = TIMEOUT) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeout);
-  try {
-    const res = await fetch(url, {
-      cache: 'no-store',
-      referrerPolicy: 'no-referrer',
-      ...opts,
-      signal: ctrl.signal,
-    });
+async function req(url, opts = {}, options) {
+  return apiFetch(url, opts, async (res) => {
     if (!res.ok) {
       const err = new Error(`동기화 서버 오류 (${res.status})`);
       err.status = res.status;
@@ -41,9 +120,7 @@ async function req(url, opts = {}, timeout = TIMEOUT) {
     }
     const text = await res.text();
     return text ? JSON.parse(text) : null;
-  } finally {
-    clearTimeout(timer);
-  }
+  }, options);
 }
 
 const jsonBody = (method, body) => ({
@@ -67,6 +144,7 @@ function rand4() {
 
 /** 본 문서 읽기 → 평문 객체 · 없으면 null · 열쇠 틀리면 code:'key' */
 export async function getDoc(wikiId, key) {
+  linkKeys.add(key);
   const box = await req(`${base(wikiId)}/doc.json`);
   if (!box) return null;
   const doc = await unseal(key, box);
@@ -76,16 +154,31 @@ export async function getDoc(wikiId, key) {
 
 /** 공유 사본 읽기 — 공유 모드 전용. /share 만 읽는다 */
 export async function getShare(wikiId, key) {
-  const box = await req(`${base(wikiId)}/share.json`);
+  const box = await req(`${base(wikiId)}/share.json`, {}, { auth: false });
   if (!box) return null;
   const doc = await unseal(key, box);
   if (!doc) throw keyError();
   return doc;
 }
 
-/** 갱신 표시용 평문 메타 */
+/** 갱신 표시용 작은 평문 메타. 변경 없으면 304, 본 문서는 가져오지 않는다. */
+const metaCache = new Map();
 export async function getMeta(wikiId) {
-  return req(`${base(wikiId)}/meta.json`);
+  const cached = metaCache.get(wikiId);
+  const headers = cached ? { 'If-None-Match': cached.etag } : {};
+  return apiFetch(`${base(wikiId)}/meta.json`, { headers }, async (res) => {
+    if (res.status === 304 && cached) return cached.body;
+    if (!res.ok) {
+      const e = new Error(`동기화 서버 오류 (${res.status})`);
+      e.status = res.status; throw e;
+    }
+    const text = await res.text();
+    const body = text ? JSON.parse(text) : null;
+    const etag = res.headers.get('ETag');
+    if (etag) metaCache.set(wikiId, { etag, body });
+    else metaCache.delete(wikiId);
+    return body;
+  });
 }
 
 /**
@@ -95,6 +188,8 @@ export async function getMeta(wikiId) {
  * 원문 외 평문은 at(ms)만 올린다.
  */
 export async function submitInbox(wikiId, key, text) {
+  linkKeys.add(key);
+  allowAuthPrompt();
   const pushId = 'p' + Date.now() + rand4();
   const at = Date.now();
   const box = await seal(key, { text: String(text), at });
@@ -106,6 +201,7 @@ export async function submitInbox(wikiId, key, text) {
 /** 처리 결과 폴링 — inbox/<pushId>/result 복호화 · 없으면 null */
 export async function getResult(wikiId, key, pushId) {
   if (!safePushId(pushId)) return null;
+  linkKeys.add(key);
   const box = await req(`${base(wikiId)}/inbox/${encodeURIComponent(pushId)}/result.json`);
   if (!box) return null;
   return unseal(key, box);
@@ -113,6 +209,8 @@ export async function getResult(wikiId, key, pushId) {
 
 /** 공유 사본 올리기 — 새 shareKey 로 봉인한 (민감정보 제외) 문서를 /share 에 PUT */
 export async function putShare(wikiId, shareKey, shareDoc) {
+  linkKeys.add(shareKey);
+  allowAuthPrompt();
   const box = await seal(shareKey, shareDoc);
   await req(`${base(wikiId)}/share.json`, jsonBody('PUT', box));
   return true;
@@ -128,31 +226,21 @@ export async function putShare(wikiId, shareKey, shareDoc) {
    =========================================================== */
 
 async function getNodeWithEtag(url) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT);
-  try {
-    const res = await fetch(url, {
-      method: 'GET', cache: 'no-store', referrerPolicy: 'no-referrer',
-      headers: { 'X-Firebase-ETag': 'true' }, signal: ctrl.signal,
-    });
+  return apiFetch(url, { method: 'GET', headers: { 'X-Firebase-ETag': 'true' } }, async (res) => {
     if (!res.ok) { const e = new Error(`읽기 실패 (${res.status})`); e.status = res.status; throw e; }
     const etag = res.headers.get('ETag');
     const text = await res.text();
     const node = text ? JSON.parse(text) : null;
     return { node, etag };
-  } finally { clearTimeout(timer); }
+  });
 }
 
 async function putIfMatch(url, etag, body) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT);
-  try {
-    return await fetch(url, {
-      method: 'PUT', cache: 'no-store', referrerPolicy: 'no-referrer',
-      headers: { 'Content-Type': 'application/json', 'If-Match': etag },
-      body: JSON.stringify(body), signal: ctrl.signal,
-    });
-  } finally { clearTimeout(timer); }
+  return apiFetch(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'If-Match': etag },
+    body: JSON.stringify(body),
+  }, (res) => res);
 }
 
 function conflictError(msg) {
@@ -168,6 +256,8 @@ function conflictError(msg) {
  * @param notif  봉인 inbox 이벤트 텍스트 '[직접 수정] ...' (암호문에만)
  */
 export async function commitEdit(wikiId, key, { apply, by, notif }) {
+  linkKeys.add(key);
+  allowAuthPrompt();
   const url = `${base(wikiId)}.json`;
   const pushId = 'p' + Date.now() + rand4(); // 기존 인박스와 동일한 p 접두사 · 한 번만 생성(멱등성)
   const at = Date.now();
@@ -200,6 +290,7 @@ export async function commitEdit(wikiId, key, { apply, by, notif }) {
     try {
       res = await putIfMatch(url, etag, newNode);
     } catch (e) {
+      if (isAuthError(e)) throw e; // 인증 취소·거절은 재시도하지 않는다
       // 네트워크 오류 — 썼는지 모름 → 다음 루프 GET 에서 idempotency 로 확인
       lastErr = e; continue;
     }
