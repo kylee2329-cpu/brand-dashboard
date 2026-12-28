@@ -403,7 +403,7 @@
   }
 
   /* 공유 모드 */
-  body.share-mode #btn-share, body.share-mode #composer { display: none !important; }
+  body.share-mode #btn-share, body.share-mode #btn-forget-access, body.share-mode #composer { display: none !important; }
 
   /* 토스트 */
   .toast { position: fixed; left: 50%; bottom: calc(30px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(16px); background: rgba(40,40,42,.96); color: #fff; font-size: 14.5px; font-weight: 600; padding: 12px 20px; border-radius: 980px; opacity: 0; pointer-events: none; transition: opacity var(--t) ease, transform var(--t) ease; z-index: 80; box-shadow: var(--shadow-lg); }
@@ -581,6 +581,18 @@
     *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
     .sk::after { animation: none; }
   }
+  #btn-forget-access { white-space: nowrap; }
+  #access-dialog { width: min(424px, calc(100% - 32px)); max-width: none; box-sizing: border-box; border: 0; border-radius: 20px; padding: 24px; background: var(--card); color: var(--text); box-shadow: var(--shadow); }
+  #access-dialog::backdrop { background: rgba(15, 20, 35, .48); }
+  #access-form { display: grid; gap: 12px; }
+  #access-title { margin: 0; font-size: 19px; line-height: 1.4; }
+  #access-help { margin: 0; font-size: 13px; line-height: 1.6; }
+  #access-input { min-width: 0; box-sizing: border-box; width: 100%; padding: 9px 11px; border: 1px solid var(--line, #aaa); border-radius: 9px; background: var(--chip); color: inherit; font: inherit; }
+  .access-remember-label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  #access-remember { accent-color: var(--accent); }
+  #access-status { color: var(--accent); margin: 0; font-size: 13px; }
+  #access-status:empty { display: none; }
+  .access-actions { display: flex; justify-content: flex-end; gap: 8px; }
 </style>
 </head>
 <body>
@@ -603,6 +615,7 @@
         <div id="quick-links" class="quick-links"></div>
         <span class="tb-sep" aria-hidden="true"></span>
         <button id="btn-refresh" class="icon-btn" title="새로고침" aria-label="새로고침">↻</button>
+        <button id="btn-forget-access" class="btn btn-ghost" type="button">이 브라우저에서 열쇠 지우기</button>
         <button id="btn-share" class="btn btn-ghost" type="button">공유</button>
       </div>
     </div>
@@ -656,6 +669,20 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="modal-root" hidden></div>
 
-<script type="module" src="./js/app.js?v=24"></script>
+<dialog id="access-dialog" aria-labelledby="access-title" aria-describedby="access-help">
+  <form id="access-form" method="dialog" autocomplete="off">
+    <h2 id="access-title">브랜드 위키 접근 열쇠를 입력해 주세요.</h2>
+    <p id="access-help">전용 링크의 #k= 열쇠와는 다른 값이에요.<br>이 브라우저에만 기억해요. 공용 PC에서는 사용 후 '열쇠 지우기'를 눌러 주세요.</p>
+    <label for="access-input">접근 열쇠</label>
+    <input id="access-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" autofocus>
+    <label class="access-remember-label"><input id="access-remember" type="checkbox" checked> 이 브라우저에 기억하기</label>
+    <p id="access-status" role="status" aria-live="polite"></p>
+    <div class="access-actions">
+      <button id="access-cancel" class="btn btn-ghost" type="button">취소</button>
+      <button class="btn btn-primary" type="submit">열기</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="./js/app.js?v=25"></script>
 </body>
 </html>
