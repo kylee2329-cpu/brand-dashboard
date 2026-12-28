@@ -4,7 +4,10 @@
    · 열쇠는 #k= 에만, 서버로 전송 안 함 · private 모드 복원용으로만 localStorage 에 {s,k} 보관(아래 참고)
    =========================================================== */
 
-import { getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId, commitEdit } from './store.js';
+import {
+  getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId, commitEdit,
+  allowAuthPrompt, isAuthError, isAuthBlocked, hasAccessToken,
+} from './store.js?v=24';
 import { newKey, looksLikeKey, seal, unseal, toB64url } from './crypto.js';
 import {
   el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock,
@@ -230,6 +233,28 @@ function showGate(message) {
   show(gate);
 }
 
+/* 접근 열쇠를 취소했거나 틀렸을 때 — 버튼을 눌러야만 다시 묻는다 */
+function showAuthGate(message) {
+  hide($('skeleton'));
+  hide($('app'));
+  const gate = $('gate');
+  gate.textContent = '';
+  const btn = el('button', { class: 'btn btn-primary', type: 'button' }, '접근 열쇠 입력');
+  btn.addEventListener('click', () => {
+    hide(gate);
+    show($('skeleton'));
+    allowAuthPrompt();
+    loadData(true);
+  });
+  gate.appendChild(el('div', { class: 'gate-card' }, [
+    el('div', { class: 'gate-logo' }, '포'),
+    el('h2', {}, '접근 열쇠가 필요해요'),
+    el('p', { class: 'gate-sub' }, message),
+    el('div', { class: 'gate-row' }, [btn]),
+  ]));
+  show(gate);
+}
+
 function hide(n) { if (n) n.hidden = true; }
 function show(n) { if (n) n.hidden = false; }
 
@@ -267,14 +292,17 @@ async function loadData(initial) {
       doc = stripSensitive(shared);
       meta = null;
     } else {
+      // meta 를 먼저 읽는다 — 읽는 사이에 저장이 끼어도 다음 meta 확인에서 다시 받는다.
+      // 인증 취소·거절 외의 meta 실패는 저장/렌더에 영향 없음.
+      let nextMeta = null;
+      try { nextMeta = await getMeta(WIKI_ID); } catch (e) { if (isAuthError(e)) throw e; }
       const d = await getDoc(WIKI_ID, KEY);
       if (!d) { showGate('이 보관함에는 아직 문서가 없어요.'); return; }
       doc = d;
+      meta = nextMeta;
       // 스키마 확인 후, '명시 자격'의 최초 성공 로드 때 딱 한 번만 저장 (meta 실패와 무관,
       // 폴링 재저장 방지 → 오래된 탭이 새 탭의 선택을 덮어쓰지 않음)
       if (initial && FROM_EXPLICIT && !authSaved && isValidDoc(d)) { writeAuth(WIKI_ID, KEY); authSaved = true; }
-      // meta 는 독립적으로 — 실패해도 저장/렌더에 영향 없음
-      try { meta = await getMeta(WIKI_ID); } catch (e) { meta = null; }
     }
     // 변경 없으면 재그리기 생략 — 선택된 카드/터치 끈김 방지
     const sig = JSON.stringify({ d: doc, m: meta });
@@ -292,13 +320,17 @@ async function loadData(initial) {
       setTimeout(applyHeaderHeight, 300);
     }
   } catch (e) {
-    if (e && e.code === 'key') {
+    if (isAuthError(e)) {
+      if (initial) showAuthGate(e.message);
+      else toast(e.message);
+    } else if (e && e.code === 'key') {
       showGate(SHARE_MODE ? '이 링크의 열쇠로는 열 수 없어요.' : '이 링크의 열쇠로는 열 수 없어요.');
     } else if (initial) {
       showGate('데이터를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
     } else {
       toast('새로고침 실패 — 연결을 확인해 주세요');
     }
+    return false;
   }
 }
 
@@ -1215,36 +1247,46 @@ function bindComposer() {
       // 상태 초기화를 먼저 하고, 실패 메시지를 마지막에 썼서 setOnline 에 지워지지 않게
       submitting = false;
       btn.disabled = !navigator.onLine;
-      status.textContent = '전송 실패 — 잠시 후 다시 시도해 주세요.';
+      status.textContent = isAuthError(e) ? e.message : '전송 실패 — 잠시 후 다시 시도해 주세요.';
     }
   });
 }
 
 function pollResult(pushId) {
+  const DELAYS = [4000, 6000, 9000, 14000, 20000, 30000]; // 점점 느리게, 최대 30초
+  const LIMIT = 180000; // 3분
   const status = $('inbox-status');
   const started = Date.now();
-  clearInterval(resultTimer);
-  resultTimer = setInterval(async () => {
-    if (Date.now() - started > 180000) { // 3분
-      clearInterval(resultTimer);
-      status.textContent = '분류 대기 중이에요 · 결과는 자동으로 반영됩니다.';
-      submitting = false;
-      $('inbox-send').disabled = !navigator.onLine;
-      return;
-    }
+  let step = 0;
+  const finish = (message) => {
+    submitting = false;
+    $('inbox-send').disabled = !navigator.onLine;
+    status.textContent = message;
+  };
+  const schedule = () => {
+    resultTimer = setTimeout(tick, DELAYS[Math.min(step, DELAYS.length - 1)]);
+  };
+  const tick = async () => {
+    if (Date.now() - started >= LIMIT) { finish('분류 대기 중이에요 · 결과는 자동으로 반영됩니다.'); return; }
+    if (document.visibilityState === 'hidden') { schedule(); return; } // 숨김 탭에서는 호출 안 함
+    step += 1;
     try {
-      const r = await getResult(WIKI_ID, KEY, pushId);
+      const r = await getResult(WIKI_ID, KEY, pushId); // 이 한 건의 result 만 조회
       if (r) {
-        clearInterval(resultTimer);
-        submitting = false;
-        $('inbox-send').disabled = !navigator.onLine;
-        const sum = (r && r.summary) ? String(r.summary) : '반영되었어요.';
-        toast(sum);              // 스펙대로 summary 토스트
-        status.textContent = sum; // 상태에도 보존
+        const sum = r.summary ? String(r.summary) : '반영되었어요.';
+        finish(sum);  // 상태에도 보존
+        toast(sum);   // 스펙대로 summary 토스트
         await loadData(false);
+        return;
       }
-    } catch (e) { /* 다음 주기에 재시도 */ }
-  }, 4000); // 4초
+    } catch (e) {
+      if (isAuthError(e)) { finish(e.message); return; }
+      /* 그 밖의 오류는 다음 주기에 재시도 */
+    }
+    schedule();
+  };
+  clearTimeout(resultTimer);
+  schedule();
 }
 
 /* ---- 공유 (읽기전용 · 민감정보 제외) --------------------- */
@@ -1294,7 +1336,7 @@ function openShareModal() {
       result.appendChild(el('div', { class: 'gate-row' }, [field, copyBtn]));
       field.focus(); field.select();
     } catch (e) {
-      result.textContent = '공유 사본을 만들지 못했어요. 잠시 후 다시 시도해 주세요.';
+      result.textContent = isAuthError(e) ? e.message : '공유 사본을 만들지 못했어요. 잠시 후 다시 시도해 주세요.';
     } finally {
       confirm.disabled = false;
       confirm.textContent = removed.length ? '다시 만들기(재발급)' : '다시 만들기';
@@ -1736,19 +1778,36 @@ function deleteAsk(askId, btn) {
   runSimpleCommit(btn, apply, `[직접 수정] ${histNote}: 삭제`, '삭제했어요', askId);
 }
 
-/* ---- 폴링(문서 자동 반영) -------------------------------- */
+/* ---- 변경 확인 (meta 만 폴링) ----------------------------
+   문서 전체는 주기적으로 받지 않는다. 작은 meta 가 바뀐 때에만 한 번 다시 읽는다. */
+const metaSig = (m) => (m ? JSON.stringify([m.rev, m.updatedAt, m.updatedBy]) : '');
+let checkingMeta = false;
+async function checkMeta() {
+  if (checkingMeta || !doc || editing || isAuthBlocked() || document.visibilityState !== 'visible') return;
+  checkingMeta = true;
+  try {
+    const next = await getMeta(WIKI_ID);
+    if (next && metaSig(next) !== metaSig(meta)) await loadData(false);
+  } catch (e) {
+    if (isAuthError(e)) toast(e.message); // 그 밖의 오류는 다음 주기에 다시
+  } finally {
+    checkingMeta = false;
+  }
+}
 function startDocPolling() {
   if (SHARE_MODE) return; // 공유 모드는 /share GET 만, 자동 폴링 없음
   clearInterval(docTimer);
-  docTimer = setInterval(() => {
-    if (document.visibilityState === 'visible') loadData(false);
-  }, 20000); // 20초
+  docTimer = setInterval(checkMeta, 20000); // 20초 · 숨김 탭에서는 호출 안 함
+  document.addEventListener('visibilitychange', checkMeta);
 }
 
 /* ---- 전역 바인딩 ----------------------------------------- */
 function bindGlobal() {
   const refresh = $('btn-refresh');
-  if (refresh) refresh.addEventListener('click', () => loadData(false).then(() => { loadContentReports(); toast('새로고침'); }));
+  if (refresh) refresh.addEventListener('click', () => {
+    allowAuthPrompt();
+    loadData(false).then((ok) => { loadContentReports(); if (ok !== false) toast('새로고침'); });
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && document.activeElement && document.activeElement.id !== 'search'
         && (!document.activeElement.tagName || !/INPUT|TEXTAREA/.test(document.activeElement.tagName))) {
@@ -1940,7 +1999,8 @@ function registerSW() {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (refreshing) return;
     if (!settled) { settled = true; return; } // 최초 claim 소비
-    if (isBusy()) { showUpdate(); return; } // 더티 초안/전송 중 → 리로드 대신 버튼
+    // 접근 열쇠는 메모리에만 있으므로, 입력한 뒤에는 자동 리로드 대신 버튼
+    if (isBusy() || hasAccessToken()) { showUpdate(); return; } // 더티 초안/전송 중 → 리로드 대신 버튼
     refreshing = true;
     location.reload();
   });

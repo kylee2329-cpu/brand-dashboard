@@ -1,5 +1,5 @@
 /* ===========================================================
-   sw.js — 포츄아 위키 (중첩 서비스워커 · v23)
+   sw.js — 포츄아 위키 (중첩 서비스워커 · v24)
    · 이 폴더(/pochua/wiki/) 범위에서만 동작 — 루트 SW 와 분리
    · 셸(HTML/JS/manifest/아이콘)만 다룬다 · 엄격한 정적 allowlist
    · 데이터(doc/inbox/share 등 교차 출처)는 가로채지 않는다 → network-only
@@ -10,7 +10,7 @@
    =========================================================== */
 
 const NS = 'pochua-wiki';
-const SHELL_CACHE = NS + '-shell-v23';
+const SHELL_CACHE = NS + '-shell-v24';
 const ROOT_CACHE = 'sg-dashboard-v1'; // 알려진 루트 캐시(참고 정리용)
 
 const SHELL = [
@@ -63,13 +63,14 @@ self.addEventListener('activate', (event) => {
       keys.filter((k) => k.indexOf(NS + '-') === 0 && k !== SHELL_CACHE)
         .map((k) => caches.delete(k))
     );
-    // 2) 루트 캐시에 섞여 들어갔을 수 있는 '위키 경로 + 쿼리' 항목만 제거(베스트에포트).
+    // 2) 루트 캐시에 섞여 들어갔을 수 있는 위키 경로 항목 제거(베스트에포트) —
+    //    루트 SW 는 캐시 우선이라, 남겨 두면 옛 셸(직접 DB 접속)이 다시 나올 수 있다.
     try {
       if (await caches.has(ROOT_CACHE)) {
         const root = await caches.open(ROOT_CACHE);
         for (const r of await root.keys()) {
           const u = new URL(r.url);
-          if (u.origin === self.location.origin && u.pathname.indexOf(scopePath) === 0 && u.search) {
+          if (u.origin === self.location.origin && u.pathname.indexOf(scopePath) === 0) {
             await root.delete(r);
           }
         }
