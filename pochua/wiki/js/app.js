@@ -6,9 +6,9 @@
 
 import {
   getDoc, getShare, getMeta, submitInbox, getResult, putShare, safeWikiId, commitEdit,
-  allowAuthPrompt, isAuthError, isAuthBlocked, hasAccessToken, isAccessPromptOpen,
+  allowAuthPrompt, isAuthError, hasAccessToken, isAccessPromptOpen,
   registerLinkKey, forgetAccessToken,
-} from './store.js?v=25';
+} from './store.js?v=26';
 import { newKey, looksLikeKey, seal, unseal, toB64url } from './crypto.js';
 import {
   el, safeUrl, itemCard, kpiRow, asksBlock, historyBlock,
@@ -1784,7 +1784,7 @@ function deleteAsk(askId, btn) {
 const metaSig = (m) => (m ? JSON.stringify([m.rev, m.updatedAt, m.updatedBy]) : '');
 let checkingMeta = false;
 async function checkMeta() {
-  if (checkingMeta || !doc || editing || isAuthBlocked() || document.visibilityState !== 'visible') return;
+  if (checkingMeta || !doc || editing || document.visibilityState !== 'visible') return;
   checkingMeta = true;
   try {
     const next = await getMeta(WIKI_ID);

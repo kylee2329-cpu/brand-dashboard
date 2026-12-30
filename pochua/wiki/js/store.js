@@ -4,7 +4,7 @@
    · 암호는 crypto.js(seal/unseal)를 그대로 재사용한다 — 원본은 수정하지 않음
    · #k= 열쇠는 링크 프래그먼트에만 있고 서버로 전송되지 않는다
    · 접근 열쇠(Bearer)는 #k 와 별개 · 개인 모드에서 선택한 경우에만 브라우저에 기억
-   · 익명 요청은 공유 사본 GET /share.json 하나뿐
+   · 열람(GET doc/meta/share)은 접근 열쇠 없이, 쓰기는 접근 열쇠로만
    · 데이터 노드에는 암호문만 올라간다(예외: meta/pending/done/inbox.at — 짧은 평문)
    =========================================================== */
 
@@ -214,7 +214,7 @@ function rand4() {
 /** 본 문서 읽기 → 평문 객체 · 없으면 null · 열쇠 틀리면 code:'key' */
 export async function getDoc(wikiId, key) {
   linkKeys.add(key);
-  const box = await req(`${base(wikiId)}/doc.json`);
+  const box = await req(`${base(wikiId)}/doc.json`, {}, { auth: false });
   if (!box) return null;
   const doc = await unseal(key, box);
   if (!doc) throw keyError();
@@ -247,7 +247,7 @@ export async function getMeta(wikiId) {
     if (etag) metaCache.set(wikiId, { etag, body });
     else metaCache.delete(wikiId);
     return body;
-  });
+  }, { auth: false });
 }
 
 /**
